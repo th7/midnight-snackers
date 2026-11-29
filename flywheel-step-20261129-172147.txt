@@ -1,0 +1,11 @@
+target ticks per second: 1200.0
+target rpm: 2571
+flywheelFront RUN_USING_ENCODER PIDF: p=10.0 i=3.0 d=0.0 f=0.0 algorithm=LegacyPID
+flywheelBack RUN_USING_ENCODER PIDF: p=10.0 i=3.0 d=0.0 f=0.0 algorithm=LegacyPID
+battery volts at start: 11.720
+battery volts at end: 11.423
+samples: 506 over 10.00 s
+flywheelFront peak: 1440 ticks/s (3086 rpm) at 1.71 s
+flywheelFront settled within 2% at 9.30 s
+flywheelBack peak: 0 ticks/s (0 rpm) at 0.00 s
+flywheelBack not settled within 2% by 10.00 s
