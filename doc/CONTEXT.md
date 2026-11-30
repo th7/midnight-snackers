@@ -613,7 +613,7 @@ writes it. A project's own core is built with its simulator. Classes:
 
 **Drivebase** — How Reginald's drive motors turn the four wheels of the rigid
 body the simulator pushes, said once in the core: **mecanum**, a motor to each
-wheel, the back pair mounted mirror-image to the front. Which way each motor drives
+wheel, the front pair mounted mirror-image to the back. Which way each motor drives
 its wheel on positive power is one of the **directions**, so nothing about it is left
 in code. Its motors' powers are
 recorded `LF`, `RF`, `LB`, `RB`, and each motor has the noise drawn for its
@@ -621,19 +621,18 @@ wheel. Classes: `Wheel`; `Drivetrain`.
 
 **Turned around** — Reginald's drivetrain, dead wheels and all, now faces the
 other way: what was its front is its back. Each drive motor's cable was moved
-to the port named for the corner it now sits at, and each corner is mounted as
-it was, so the drive motors are what they were. The dead wheels' cables stayed
+to the port named for the corner it now sits at. The dead wheels' cables stayed
 in their ports, so the parallel wheel is still read on `rightBack`'s port and
-the perpendicular one on `leftFront`'s. The dead wheels count ahead where they
-counted back, and each sits as far off
+the perpendicular one on `leftFront`'s, and each sits as far off
 the centre as it did, on the other side; a turn in place reads as it did.
 Their offsets are the simulator's own, the robot's measured ones turned
 around, not whatever the robot code believes, so code that has not caught up
-with the turn is caught. Classes: `SimRobot`; `DeadWheels.reginalds`.
+with the turn is caught. Which way each drive motor drives and each dead wheel
+counts is in the **directions**. Classes: `SimRobot`; `DeadWheels`.
 
 **Dead wheels** — Reginald's two unpowered odometry wheels, each read on a
 drive motor's encoder port; not the drag wheels or drag wheel encoders. Each
-is reported as the SDK reports a motor's count, the way that port's motor is set to turn, so Road Runner's raw encoder,
+counts the way the **directions** say, and is reported as the SDK reports a motor's count, the way that port's motor is set to turn, so Road Runner's raw encoder,
 which undoes that, reads the same whichever way the drive motor is set.
 Classes: `DeadWheels`; `TheHubReportsAReversedMotorsCountNegatedTest`.
 
@@ -875,7 +874,11 @@ fix, when a flywheel is reversed or a launcher constant changed. From version 12
 launch's constants are among them too; an older child drops each pollen it feeds, so the
 bench refuses it by name, with the fix, when one changed. From version 13 the four drive
 motors are among the directions; an older child drives each wheel the way it was built
-to, so the bench refuses it by name, with the fix, when a drive motor is reversed. Only the bench and its child speak this protocol: the browser's page
+to, so the bench refuses it by name, with the fix, when a drive motor is reversed. From
+version 14 Reginald as built drives its front wheels backward and its back wheels forward on
+positive power, and its two dead wheels are among the directions, counting down as the robot
+goes forward and left; an older child drives and counts them the other way whatever it is
+told, so the bench refuses every older child by name, with the fix: pull `develop`. Only the bench and its child speak this protocol: the browser's page
 is reloaded when it changes, so it is never versioned. A tick's
 line is also the form the replay page reads, so a run the bench knows
 only by its lines is the same page the child wrote from its own
@@ -1347,11 +1350,15 @@ on the robot.
 
 **Directions** — Which way positive power turns each mechanism's pieces, with the
 SDK's motor direction left forward: each **drivebase** motor's wheel, `left_front`
-and `right_front` `drives_forward` as built, or `drives_backward`, and `left_back` and
-`right_back` `drives_backward` as built, mounted mirror-image, or `drives_forward`; the intake `takes_in` as built, or
+and `right_front` `drives_backward` as built, mounted mirror-image, or `drives_forward`, and `left_back` and
+`right_back` `drives_forward` as built, or `drives_backward`; the intake `takes_in` as built, or
 `pushes_out`; the **spinner** `turns_clockwise` from above as built, or
 `turns_counterclockwise`; each **flywheel**'s motor `turns_counterclockwise` seen
-from its shaft as built, or `turns_clockwise`. A part of the **robot description** a teammate reverses on the Robot
+from its shaft as built, or `turns_clockwise`. And which way each **dead wheel**'s
+count runs: the parallel one `counts_down_going_forward` as built, or
+`counts_up_going_forward`, and the perpendicular one `counts_down_going_left` as built,
+or `counts_up_going_left`. Reginald as built is what Reginald's own code drives and
+localizes right on the real robot. A part of the **robot description** a teammate reverses on the Robot
 tab, so code written for the other way round is seen doing the wrong thing.
 Classes: `Directions` and `Mechanism`, in the **core**.
 

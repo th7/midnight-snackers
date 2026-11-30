@@ -251,22 +251,41 @@ public class SimOverridesTest {
     }
 
     @Test
+    public void eachDeadWheelIsListedWithWhichWayItsCountRuns() {
+        JsonObject listing = json(get(aBench()));
+        JsonObject parallel = direction(listing, "parallel_dead_wheel");
+        JsonObject perpendicular = direction(listing, "perpendicular_dead_wheel");
+
+        assertEquals("Parallel dead wheel", parallel.get("label").getAsString());
+        assertEquals("counts_down_going_forward", parallel.get("byDefault").getAsString());
+        assertEquals("counts_down_going_left", perpendicular.get("value").getAsString());
+        assertEquals(
+                "Its count rises as the robot goes left.",
+                perpendicular
+                        .getAsJsonArray("ways")
+                        .get(1)
+                        .getAsJsonObject()
+                        .get("says")
+                        .getAsString());
+    }
+
+    @Test
     public void eachDriveMotorIsListedWithWhichWayPositivePowerDrivesItsWheel() {
         JsonObject listing = json(get(aBench()));
         JsonObject leftFront = direction(listing, "left_front");
         JsonObject rightBack = direction(listing, "right_back");
 
         assertEquals("Left front", leftFront.get("label").getAsString());
-        assertEquals("drives_forward", leftFront.get("byDefault").getAsString());
+        assertEquals("drives_backward", leftFront.get("byDefault").getAsString());
         assertEquals(
-                "Positive power drives its wheel backward.",
+                "Positive power drives its wheel forward.",
                 leftFront
                         .getAsJsonArray("ways")
                         .get(1)
                         .getAsJsonObject()
                         .get("says")
                         .getAsString());
-        assertEquals("drives_backward", rightBack.get("value").getAsString());
+        assertEquals("drives_forward", rightBack.get("value").getAsString());
         assertEquals(
                 "left_front",
                 listing.getAsJsonArray("directions")

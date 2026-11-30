@@ -45,15 +45,11 @@ public final class TestTeleOps {
         @Override
         public void init() {
             super.init();
-            DcMotorEx leftBack = hardware().motor("leftBack");
-            DcMotorEx rightBack = hardware().motor("rightBack");
-            leftBack.setDirection(DcMotorSimple.Direction.REVERSE);
-            rightBack.setDirection(DcMotorSimple.Direction.REVERSE);
-            wheels = List.of(
-                    hardware().motor("leftFront"),
-                    leftBack,
-                    rightBack,
-                    hardware().motor("rightFront"));
+            DcMotorEx leftFront = hardware().motor("leftFront");
+            DcMotorEx rightFront = hardware().motor("rightFront");
+            leftFront.setDirection(DcMotorSimple.Direction.REVERSE);
+            rightFront.setDirection(DcMotorSimple.Direction.REVERSE);
+            wheels = List.of(leftFront, hardware().motor("leftBack"), hardware().motor("rightBack"), rightFront);
             for (DcMotorEx wheel : wheels) {
                 wheel.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
             }

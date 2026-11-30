@@ -175,8 +175,8 @@ public class SimRobotNoiseTest {
         for (FakeDcMotorEx wheel : new FakeDcMotorEx[] {sim.leftFront, sim.rightFront, sim.leftBack, sim.rightBack}) {
             wheel.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         }
-        sim.leftBack.setDirection(DcMotorSimple.Direction.REVERSE);
-        sim.rightBack.setDirection(DcMotorSimple.Direction.REVERSE);
+        sim.leftFront.setDirection(DcMotorSimple.Direction.REVERSE);
+        sim.rightFront.setDirection(DcMotorSimple.Direction.REVERSE);
     }
 
     private static void setPowers(

@@ -36,8 +36,8 @@ public class RobotDescriptionTest {
 
         PerWheel<Double> accelerations = Valid.value(drive.accelerations(
                 PerWheel.all(new Drivetrain.Setting(Power.clamped(1), ZeroPower.BRAKE))
-                        .with(Wheel.LEFT_BACK, new Drivetrain.Setting(Power.clamped(-1), ZeroPower.BRAKE))
-                        .with(Wheel.RIGHT_BACK, new Drivetrain.Setting(Power.clamped(-1), ZeroPower.BRAKE)),
+                        .with(Wheel.LEFT_FRONT, new Drivetrain.Setting(Power.clamped(-1), ZeroPower.BRAKE))
+                        .with(Wheel.RIGHT_FRONT, new Drivetrain.Setting(Power.clamped(-1), ZeroPower.BRAKE)),
                 12,
                 PerWheel.all(freeInchesPerSecond),
                 Valid.value(Seconds.of(0.005)),
@@ -61,10 +61,10 @@ public class RobotDescriptionTest {
                 Valid.value(Seconds.of(0.005)),
                 Traction.unlimited()));
 
-        assertEquals(-119.64407693562225, fromRest.leftFront(), 1e-9);
-        assertEquals(119.64407693562225, fromRest.rightFront(), 1e-9);
-        assertEquals(-119.64407693562225, fromRest.leftBack(), 1e-9);
-        assertEquals(-119.64407693562225, fromRest.rightBack(), 1e-9);
+        assertEquals(119.64407693562225, fromRest.leftFront(), 1e-9);
+        assertEquals(-119.64407693562225, fromRest.rightFront(), 1e-9);
+        assertEquals(119.64407693562225, fromRest.leftBack(), 1e-9);
+        assertEquals(119.64407693562225, fromRest.rightBack(), 1e-9);
     }
 
     @Test
@@ -73,8 +73,30 @@ public class RobotDescriptionTest {
 
         DeadWheels.Counts counts = wheels.moved(new Twist(new Vec2(0, 0), 0.1)).counts(new Twist(new Vec2(0, 0), 0));
 
-        assertEquals(46.0148473347004, counts.par().ticks(), 1e-9);
-        assertEquals(-644.2078626858056, counts.perp().ticks(), 1e-9);
+        assertEquals(-46.0148473347004, counts.par().ticks(), 1e-9);
+        assertEquals(644.2078626858056, counts.perp().ticks(), 1e-9);
+    }
+
+    @Test
+    public void reginaldsDeadWheelsAsBuiltCountDownAsTheRobotGoesForwardAndLeft() {
+        DeadWheels wheels = Valid.value(RobotDescription.reginalds().deadWheels());
+
+        DeadWheels.Counts counts = wheels.moved(new Twist(new Vec2(1, 1), 0)).counts(new Twist(new Vec2(0, 0), 0));
+
+        assertEquals(-1840.5938933880159, counts.par().ticks(), 1e-6);
+        assertEquals(-1840.5938933880159, counts.perp().ticks(), 1e-6);
+    }
+
+    @Test
+    public void aDeadWheelReversedInTheDirectionsCountsUpAsTheRobotGoesItsWay() {
+        RobotDescription reversed = RobotDescription.reginalds()
+                .with(Directions.reginalds().with(Mechanism.PERPENDICULAR_DEAD_WHEEL, true));
+        DeadWheels wheels = Valid.value(reversed.deadWheels());
+
+        DeadWheels.Counts counts = wheels.moved(new Twist(new Vec2(1, 1), 0)).counts(new Twist(new Vec2(0, 0), 0));
+
+        assertEquals(-1840.5938933880159, counts.par().ticks(), 1e-6);
+        assertEquals(1840.5938933880159, counts.perp().ticks(), 1e-6);
     }
 
     @Test

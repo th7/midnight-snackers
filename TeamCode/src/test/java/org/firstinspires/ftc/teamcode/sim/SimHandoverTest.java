@@ -56,8 +56,8 @@ public class SimHandoverTest {
                 wheel.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
                 wheels.add(wheel);
             }
-            hardwareMap.get(DcMotorEx.class, "leftBack").setDirection(DcMotorSimple.Direction.REVERSE);
-            hardwareMap.get(DcMotorEx.class, "rightBack").setDirection(DcMotorSimple.Direction.REVERSE);
+            hardwareMap.get(DcMotorEx.class, "leftFront").setDirection(DcMotorSimple.Direction.REVERSE);
+            hardwareMap.get(DcMotorEx.class, "rightFront").setDirection(DcMotorSimple.Direction.REVERSE);
             intake = hardwareMap.get(DcMotorEx.class, "intake");
             flywheelFront = hardwareMap.get(DcMotorEx.class, "flywheelFront");
             flywheelBack = hardwareMap.get(DcMotorEx.class, "flywheelBack");

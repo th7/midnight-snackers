@@ -120,6 +120,12 @@ public final class SimRunStream {
                     + SimDescription.FILE + " needs " + DRIVE_MOTORS_PROTOCOL;
         }
 
+        public static String cannotCount(int childProtocol) {
+            return "wrong protocol: the simulator speaks " + childProtocol
+                    + " and drives and counts Reginald's wheels the way they were wired before "
+                    + DEAD_WHEELS_PROTOCOL + "; Reginald as built needs " + DEAD_WHEELS_PROTOCOL;
+        }
+
         public static String couldNotStartChild() {
             return "could not start the child JVM";
         }
@@ -198,7 +204,7 @@ public final class SimRunStream {
         }
     }
 
-    public static final int PROTOCOL = 13;
+    public static final int PROTOCOL = 14;
 
     public static final int OLDEST_PROTOCOL_READ = 1;
 
@@ -221,6 +227,8 @@ public final class SimRunStream {
     public static final int LAUNCH_PROTOCOL = 12;
 
     public static final int DRIVE_MOTORS_PROTOCOL = 13;
+
+    public static final int DEAD_WHEELS_PROTOCOL = 14;
 
     public static final class WrongProtocol extends RuntimeException {
         public final int childProtocol;
@@ -469,6 +477,20 @@ public final class SimRunStream {
                             + " directions in "
                             + SimDescription.FILE
                             + " back as they were built.");
+        }
+        if (protocol < DEAD_WHEELS_PROTOCOL) {
+            return new Handshake(
+                    protocol,
+                    content,
+                    null,
+                    Outcome.cannotCount(protocol),
+                    "the simulator in these sources speaks protocol "
+                            + protocol
+                            + ", which drives Reginald's front wheels forward and back wheels backward on positive"
+                            + " power and counts its dead wheels up going forward and left, where Reginald drives"
+                            + " and counts them the other way; that needs protocol "
+                            + DEAD_WHEELS_PROTOCOL
+                            + ": the sources are older than the server. Pull develop.");
         }
         if (protocol >= PLACED_PROTOCOL) {
             return new Handshake(protocol, content, SimDriverStation.startLine(start, seed, description), null, null);

@@ -31,8 +31,8 @@ public class SimDriveMotorsTest {
             DcMotorEx rightFront = hardwareMap.get(DcMotorEx.class, "rightFront");
             DcMotorEx leftBack = hardwareMap.get(DcMotorEx.class, "leftBack");
             DcMotorEx rightBack = hardwareMap.get(DcMotorEx.class, "rightBack");
-            leftBack.setDirection(DcMotorSimple.Direction.REVERSE);
-            rightBack.setDirection(DcMotorSimple.Direction.REVERSE);
+            leftFront.setDirection(DcMotorSimple.Direction.REVERSE);
+            rightFront.setDirection(DcMotorSimple.Direction.REVERSE);
             motors = List.of(leftFront, rightFront, leftBack, rightBack);
             for (DcMotorEx motor : motors) {
                 motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
@@ -85,7 +85,7 @@ public class SimDriveMotorsTest {
     @Test
     public void aRunOnAReversedDriveMotorNamesIt() {
         assertEquals(
-                "left_front drives backward on positive power (built drives forward)",
+                "left_front drives forward on positive power (built drives backward)",
                 SimDescription.described(leftFrontReversed()));
     }
 }

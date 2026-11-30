@@ -99,7 +99,7 @@ public class SimRobotTest {
         sim.leftBack.setVelocity(300);
         sim.step(2.0);
 
-        assertEquals("leftBack's encoder port counts nothing", -1, sim.applied("leftBack"), 0);
+        assertEquals("leftBack's encoder port counts nothing", 1, sim.applied("leftBack"), 0);
     }
 
     @Test
@@ -215,7 +215,7 @@ public class SimRobotTest {
         int ahead = new RawEncoder(sim.rightBack).getPositionAndVelocity().position;
         int across = new RawEncoder(sim.leftFront).getPositionAndVelocity().position;
 
-        assertTrue("the parallel wheel counted the drive ahead: " + ahead, ahead > 1000);
+        assertTrue("the parallel wheel counted down the drive ahead: " + ahead, ahead < -1000);
         assertTrue("the perpendicular wheel counted next to nothing: " + across, Math.abs(across) < 20);
 
         setPowers(-0.5, 0.5, 0.5, -0.5);
@@ -224,7 +224,7 @@ public class SimRobotTest {
         sim.step(1.0);
 
         int left = new RawEncoder(sim.leftFront).getPositionAndVelocity().position - across;
-        assertTrue("the perpendicular wheel counted the strafe left: " + left, left > 1000);
+        assertTrue("the perpendicular wheel counted down the strafe left: " + left, left < -1000);
     }
 
     @Test
@@ -238,11 +238,11 @@ public class SimRobotTest {
         int parBefore = new RawEncoder(sim.rightBack).getPositionAndVelocity().position;
         int perpBefore = new RawEncoder(sim.leftFront).getPositionAndVelocity().position;
 
-        sim.rightBack.setDirection(DcMotorSimple.Direction.FORWARD);
-        sim.leftFront.setDirection(DcMotorSimple.Direction.REVERSE);
+        sim.rightBack.setDirection(DcMotorSimple.Direction.REVERSE);
+        sim.leftFront.setDirection(DcMotorSimple.Direction.FORWARD);
         sim.step(0.02);
 
-        assertTrue("the parallel wheel counted the drive ahead: " + parBefore, parBefore > 1000);
+        assertTrue("the parallel wheel counted down the drive ahead: " + parBefore, parBefore < -1000);
         assertEquals(parBefore, new RawEncoder(sim.rightBack).getPositionAndVelocity().position);
         assertEquals(perpBefore, new RawEncoder(sim.leftFront).getPositionAndVelocity().position);
     }
@@ -1494,13 +1494,12 @@ public class SimRobotTest {
         return new FakeDcMotorEx[] {sim.leftFront, sim.rightFront, sim.leftBack, sim.rightBack};
     }
 
-    /** The four wheels as Reginald mounts them: braking, the back pair turned round to face the front pair. */
     private static void mountedWheels(SimRobot sim) {
         for (FakeDcMotorEx wheel : new FakeDcMotorEx[] {sim.leftFront, sim.rightFront, sim.leftBack, sim.rightBack}) {
             wheel.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         }
-        sim.leftBack.setDirection(DcMotorSimple.Direction.REVERSE);
-        sim.rightBack.setDirection(DcMotorSimple.Direction.REVERSE);
+        sim.leftFront.setDirection(DcMotorSimple.Direction.REVERSE);
+        sim.rightFront.setDirection(DcMotorSimple.Direction.REVERSE);
     }
 
     /** How far the parallel and the perpendicular dead wheel have rolled since they read these counts, in inches. */

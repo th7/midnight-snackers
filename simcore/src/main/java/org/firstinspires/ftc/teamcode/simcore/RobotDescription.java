@@ -144,7 +144,13 @@ public final class RobotDescription {
         return DeadWheels.at(
                 constants.value(Constant.DEAD_WHEEL_IN_PER_TICK),
                 constants.value(Constant.PARALLEL_DEAD_WHEEL_Y_IN),
-                constants.value(Constant.PERPENDICULAR_DEAD_WHEEL_X_IN));
+                constants.value(Constant.PERPENDICULAR_DEAD_WHEEL_X_IN),
+                counting(Mechanism.PARALLEL_DEAD_WHEEL),
+                counting(Mechanism.PERPENDICULAR_DEAD_WHEEL));
+    }
+
+    private Sense counting(Mechanism deadWheel) {
+        return directions.reversed(deadWheel) ? Sense.FORWARD : Sense.REVERSE;
     }
 
     public Checked<Drivetrain> drivetrain(PerWheel<Noise.Motor> noise) {

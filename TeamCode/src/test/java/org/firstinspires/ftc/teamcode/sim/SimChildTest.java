@@ -388,8 +388,8 @@ public class SimChildTest {
             wheel.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
             wheel.setPower(1);
         }
-        sim.leftBack.setDirection(DcMotorSimple.Direction.REVERSE);
-        sim.rightBack.setDirection(DcMotorSimple.Direction.REVERSE);
+        sim.leftFront.setDirection(DcMotorSimple.Direction.REVERSE);
+        sim.rightFront.setDirection(DcMotorSimple.Direction.REVERSE);
         sim.setPose(new Pose2d(-60, 0, 0));
         sim.step(1);
         return sim.pose().position.x + 60;

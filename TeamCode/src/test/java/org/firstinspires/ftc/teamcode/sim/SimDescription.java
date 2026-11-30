@@ -152,15 +152,10 @@ public final class SimDescription {
         }
         for (Mechanism mechanism : Mechanism.values()) {
             if (description.directions().reversed(mechanism)) {
-                changes.add(mechanism.asked() + " " + spoken(mechanism.way(true)) + " on positive power (built "
-                        + spoken(mechanism.way(false)) + ")");
+                changes.add(mechanism.said(true) + " (built " + mechanism.spoken(false) + ")");
             }
         }
         return String.join("; ", changes);
-    }
-
-    private static String spoken(String way) {
-        return way.replace('_', ' ');
     }
 
     static Checked<Directions> directions(JsonElement json) {

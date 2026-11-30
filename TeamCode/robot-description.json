@@ -14,10 +14,11 @@
   ],
   "hub": {"logo": "RIGHT", "usb": "UP"},
   "directions": {
-    "left_front": "drives_forward", "right_front": "drives_forward",
-    "left_back": "drives_backward", "right_back": "drives_backward",
+    "left_front": "drives_backward", "right_front": "drives_backward",
+    "left_back": "drives_forward", "right_back": "drives_forward",
     "intake": "takes_in", "spinner": "turns_clockwise",
-    "flywheel_front": "turns_counterclockwise", "flywheel_back": "turns_counterclockwise"
+    "flywheel_front": "turns_counterclockwise", "flywheel_back": "turns_counterclockwise",
+    "parallel_dead_wheel": "counts_down_going_forward", "perpendicular_dead_wheel": "counts_down_going_left"
   },
   "constants": {
     "motor_spread": 0.1,

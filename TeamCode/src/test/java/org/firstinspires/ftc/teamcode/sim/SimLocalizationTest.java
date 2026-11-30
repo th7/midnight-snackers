@@ -63,11 +63,11 @@ public class SimLocalizationTest {
             for (DcMotorEx wheel : new DcMotorEx[] {leftFront, leftBack, rightFront, rightBack}) {
                 wheel.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
             }
-            leftBack.setDirection(DcMotorSimple.Direction.REVERSE);
-            rightBack.setDirection(DcMotorSimple.Direction.REVERSE);
+            leftFront.setDirection(DcMotorSimple.Direction.REVERSE);
+            rightFront.setDirection(DcMotorSimple.Direction.REVERSE);
             localizer = new TwoDeadWheelLocalizer(hardwareMap, imu, DEAD_WHEEL_IN_PER_TICK, sim.pose(), sim::nanoTime);
-            localizer.par.setDirection(DcMotorSimple.Direction.FORWARD);
-            localizer.perp.setDirection(DcMotorSimple.Direction.FORWARD);
+            localizer.par.setDirection(DcMotorSimple.Direction.REVERSE);
+            localizer.perp.setDirection(DcMotorSimple.Direction.REVERSE);
             localizer.update();
             startedAt = sim.nanoTime();
         }

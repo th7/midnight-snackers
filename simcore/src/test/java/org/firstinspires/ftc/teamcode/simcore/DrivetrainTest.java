@@ -164,7 +164,7 @@ public class DrivetrainTest {
         assertEquals(new PerWheel<>(ahead, ahead, -ahead, -ahead), pushes);
         assertEquals(new PerWheel<>(-ahead, -ahead, ahead, ahead), backwardPushes);
         assertEquals(
-                new PerWheel<>(Sense.FORWARD, Sense.FORWARD, Sense.REVERSE, Sense.REVERSE),
+                new PerWheel<>(Sense.REVERSE, Sense.REVERSE, Sense.FORWARD, Sense.FORWARD),
                 PerWheel.each(wheel -> wheel.drives(Directions.reginalds())));
     }
 

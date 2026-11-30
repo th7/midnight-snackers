@@ -50,8 +50,8 @@ public class SimIntakeTest {
                 wheel.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
                 wheels.add(wheel);
             }
-            hardwareMap.get(DcMotorEx.class, "leftBack").setDirection(DcMotorSimple.Direction.REVERSE);
-            hardwareMap.get(DcMotorEx.class, "rightBack").setDirection(DcMotorSimple.Direction.REVERSE);
+            hardwareMap.get(DcMotorEx.class, "leftFront").setDirection(DcMotorSimple.Direction.REVERSE);
+            hardwareMap.get(DcMotorEx.class, "rightFront").setDirection(DcMotorSimple.Direction.REVERSE);
             intake = hardwareMap.get(DcMotorEx.class, intakeName);
         }
 

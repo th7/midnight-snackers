@@ -409,24 +409,6 @@ public class SimBenchTest {
     }
 
     @Test
-    public void aChildFromBeforeTheConstantsIsRefusedARunOnChangedOnesAndSaysWhy() throws Exception {
-        FakeChild child = aChildSpeaking(SimRunStream.CONSTANTS_PROTOCOL - 1);
-        bench = benchOver(child);
-        SimCatalog.Entry entry = bench.catalog().find("Count to three").get();
-
-        SimBench.Run asBuilt = await(bench.start(entry, "ada", SimBench.Mode.FREE_PLAY));
-        assertEquals(asBuilt.message(), "done", asBuilt.outcome());
-
-        edit(bench, "{\"constants\": {\"hiccup_chance\": 0.25}}");
-        SimBench.Run thrown = await(bench.start(entry, "ada", SimBench.Mode.FREE_PLAY));
-
-        assertEquals(SimRunStream.Outcome.cannotTune(SimRunStream.CONSTANTS_PROTOCOL - 1), thrown.outcome());
-        assertTrue(thrown.message(), thrown.message().contains("Pull develop"));
-        assertEquals(0, thrown.ticks().size());
-        assertNull(bench.current());
-    }
-
-    @Test
     public void savedEditsTakeEffectOnTheNextRunWithoutARestart() throws Exception {
         Path project = projectWith(folder.getRoot().toPath(), tempAuto(2));
         bench = new SimBench(null, project, outputDir(), WAITS);
@@ -981,78 +963,6 @@ public class SimBenchTest {
     }
 
     @Test
-    public void aChildThatPrintsNoHelloIsAVersionOneChildAndStillRuns() throws Exception {
-        FakeChild child = FakeChild.thatSays(aTickLine(), SimRunStream.finished(SimRunStream.Outcome.done()));
-        bench = benchOverAChild(child);
-        exactRobot("Count to three");
-
-        SimBench.Run run =
-                await(bench.start(bench.catalog().find("Count to three").get(), "ada", SimBench.Mode.FREE_PLAY));
-
-        assertEquals(run.message(), "done", run.outcome());
-        assertEquals("its first line was content, not a hello", 1, run.ticks().size());
-        assertFalse("a version-one child places itself, so it is told nothing", aStartLineIsIn(child));
-    }
-
-    @Test
-    public void aChildFromBeforePlacementRunsFromTheOriginAndIsRefusedAnywhereElse() throws Exception {
-        FakeChild child = aChildSpeaking(SimRunStream.PLACED_PROTOCOL - 1);
-        bench = benchOverAChild(child);
-        exactRobot("Count to three");
-        SimCatalog.Entry entry = bench.catalog().find("Count to three").get();
-
-        SimBench.Run atTheOrigin = await(bench.start(entry, "ada", SimBench.Mode.FREE_PLAY));
-        assertEquals(atTheOrigin.message(), "done", atTheOrigin.outcome());
-        assertTrue(atTheOrigin.ticks().size() > 0);
-        assertFalse("it places itself, so it is told nothing", aStartLineIsIn(child));
-
-        assertEquals(
-                200,
-                routes().handle(put(
-                                "/start?opmode=" + encode("Count to three"), "{\"x\": 24, \"y\": 0, \"heading\": 0}"))
-                        .status);
-        SimBench.Run elsewhere = await(bench.start(entry, "ada", SimBench.Mode.FREE_PLAY));
-
-        assertEquals(SimRunStream.Outcome.cannotPlace(SimRunStream.PLACED_PROTOCOL - 1), elsewhere.outcome());
-        assertTrue(elsewhere.message(), elsewhere.message().toLowerCase().contains("pull"));
-        assertTrue(elsewhere.message(), elsewhere.message().contains("protocol " + (SimRunStream.PLACED_PROTOCOL - 1)));
-        assertEquals(0, elsewhere.ticks().size());
-        assertNull(bench.current());
-    }
-
-    @Test
-    public void aChildFromBeforeTheSeedRunsTheExactRobotAndIsRefusedASeed() throws Exception {
-        FakeChild child = aChildSpeaking(SimRunStream.SEEDED_PROTOCOL - 1);
-        bench = benchOverAChild(child);
-        SimCatalog.Entry entry = bench.catalog().find("Count to three").get();
-        exactRobot("Count to three");
-
-        SimBench.Run exact = await(bench.start(entry, "ada", SimBench.Mode.FREE_PLAY));
-        assertEquals(exact.message(), "done", exact.outcome());
-        assertTrue(exact.ticks().size() > 0);
-
-        assertEquals(200, routes().handle(put("/seed?opmode=" + encode("Count to three"), "{\"seed\": 3}")).status);
-        SimBench.Run seeded = await(bench.start(entry, "ada", SimBench.Mode.FREE_PLAY));
-
-        assertEquals(SimRunStream.Outcome.cannotSeed(SimRunStream.SEEDED_PROTOCOL - 1), seeded.outcome());
-        assertTrue(seeded.message(), seeded.message().toLowerCase().contains("pull"));
-        assertTrue(seeded.message(), seeded.message().contains("protocol " + (SimRunStream.SEEDED_PROTOCOL - 1)));
-        assertEquals(0, seeded.ticks().size());
-        assertNull(bench.current());
-    }
-
-    @Test
-    public void aChildFromBeforeTheConstantsStillRunsWhenNoneWereChanged() throws Exception {
-        FakeChild child = aChildSpeaking(SimRunStream.CONSTANTS_PROTOCOL - 1);
-        bench = benchOverAChild(child);
-
-        SimBench.Run run =
-                await(bench.start(bench.catalog().find("Count to three").get(), "ada", SimBench.Mode.FREE_PLAY));
-
-        assertEquals(run.message(), "done", run.outcome());
-    }
-
-    @Test
     public void aChildOfANewerProtocolIsRefusedByNameNotMisread() throws Exception {
         int newer = SimRunStream.PROTOCOL + 1;
         bench = benchOver(FakeSources.askingTheChild(), aChildSpeaking(newer));
@@ -1318,10 +1228,6 @@ public class SimBenchTest {
         return bench.routes("ada");
     }
 
-    private void exactRobot(String opMode) throws Exception {
-        assertEquals(200, routes().handle(put("/seed?opmode=" + encode(opMode), "{\"seed\": null}")).status);
-    }
-
     private static TinyHttpServer.Request post(String path, String body) {
         return TinyHttpServer.Request.of("POST", path, body);
     }
@@ -1432,5 +1338,20 @@ public class SimBenchTest {
         SimBench.Run run = await(bench.start(bench.catalog().find("Chatty").get(), "ada", SimBench.Mode.FREE_PLAY));
 
         assertTrue(run.log(), run.log().contains("hello from the op mode"));
+    }
+
+    @Test
+    public void aChildFromBeforeReginaldsWheelsAsBuiltIsRefusedARunEvenAsBuiltAndSaysWhy() throws Exception {
+        FakeChild child = aChildSpeaking(SimRunStream.DEAD_WHEELS_PROTOCOL - 1);
+        bench = benchOverAChild(child);
+
+        SimBench.Run refused =
+                await(bench.start(bench.catalog().find("Count to three").get(), "ada", SimBench.Mode.FREE_PLAY));
+
+        assertEquals(SimRunStream.Outcome.cannotCount(SimRunStream.DEAD_WHEELS_PROTOCOL - 1), refused.outcome());
+        assertTrue(refused.message(), refused.message().contains("Pull develop"));
+        assertEquals(0, refused.ticks().size());
+        assertFalse("a refused child is told nothing", aStartLineIsIn(child));
+        assertNull(bench.current());
     }
 }

@@ -88,17 +88,38 @@ public class SimDescriptionTest {
     @Test
     public void eachDriveMotorsDirectionIsReadFromTheFileAndNoneMayBeLeftOut() throws IOException {
         RobotDescription read = Valid.value(SimDescription.read(written(
-                committed().replace("\"left_front\": \"drives_forward\"", "\"left_front\": \"drives_backward\""))));
+                committed().replace("\"left_front\": \"drives_backward\"", "\"left_front\": \"drives_forward\""))));
 
         assertTrue(read.directions().reversed(Mechanism.LEFT_FRONT));
         assertFalse(read.directions().reversed(Mechanism.RIGHT_BACK));
         assertRefused(
                 "the robot description's directions name every mechanism, and right_back is missing",
-                SimDescription.read(written(committed().replace(", \"right_back\": \"drives_backward\"", ""))));
+                SimDescription.read(written(committed().replace(", \"right_back\": \"drives_forward\"", ""))));
         assertRefused(
-                "the left back motor drives_backward or drives_forward on positive power, not 'drives_back'",
+                "the left back motor drives_forward or drives_backward on positive power, not 'drives_back'",
                 SimDescription.read(written(
-                        committed().replace("\"left_back\": \"drives_backward\"", "\"left_back\": \"drives_back\""))));
+                        committed().replace("\"left_back\": \"drives_forward\"", "\"left_back\": \"drives_back\""))));
+    }
+
+    @Test
+    public void eachDeadWheelsDirectionIsReadFromTheFileAndNoneMayBeLeftOut() throws IOException {
+        RobotDescription read = Valid.value(SimDescription.read(written(committed()
+                .replace(
+                        "\"parallel_dead_wheel\": \"counts_down_going_forward\"",
+                        "\"parallel_dead_wheel\": \"counts_up_going_forward\""))));
+
+        assertTrue(read.directions().reversed(Mechanism.PARALLEL_DEAD_WHEEL));
+        assertFalse(read.directions().reversed(Mechanism.PERPENDICULAR_DEAD_WHEEL));
+        assertRefused(
+                "the robot description's directions name every mechanism, and perpendicular_dead_wheel is missing",
+                SimDescription.read(written(
+                        committed().replace(", \"perpendicular_dead_wheel\": \"counts_down_going_left\"", ""))));
+        assertRefused(
+                "the parallel dead wheel counts_down_going_forward or counts_up_going_forward, not 'counts_down'",
+                SimDescription.read(written(committed()
+                        .replace(
+                                "\"parallel_dead_wheel\": \"counts_down_going_forward\"",
+                                "\"parallel_dead_wheel\": \"counts_down\""))));
     }
 
     @Test
@@ -108,18 +129,20 @@ public class SimDescriptionTest {
                 SimDescription.read(written(committed()
                         .replace(
                                 "\"directions\": {\n"
-                                        + "    \"left_front\": \"drives_forward\", \"right_front\": \"drives_forward\",\n"
-                                        + "    \"left_back\": \"drives_backward\", \"right_back\": \"drives_backward\",\n"
+                                        + "    \"left_front\": \"drives_backward\", \"right_front\": \"drives_backward\",\n"
+                                        + "    \"left_back\": \"drives_forward\", \"right_back\": \"drives_forward\",\n"
                                         + "    \"intake\": \"takes_in\", \"spinner\": \"turns_clockwise\",\n"
                                         + "    \"flywheel_front\": \"turns_counterclockwise\","
-                                        + " \"flywheel_back\": \"turns_counterclockwise\"\n  },",
+                                        + " \"flywheel_back\": \"turns_counterclockwise\",\n"
+                                        + "    \"parallel_dead_wheel\": \"counts_down_going_forward\","
+                                        + " \"perpendicular_dead_wheel\": \"counts_down_going_left\"\n  },",
                                 ""))));
         assertRefused(
                 "the robot description's directions name every mechanism, and intake is missing",
                 SimDescription.read(written(committed().replace("\"intake\": \"takes_in\", ", ""))));
         assertRefused(
                 "a mechanism is left_front, right_front, left_back, right_back, intake, spinner, flywheel_front,"
-                        + " flywheel_back, not 'outtake'",
+                        + " flywheel_back, parallel_dead_wheel, perpendicular_dead_wheel, not 'outtake'",
                 SimDescription.read(
                         written(committed().replace("\"intake\": \"takes_in\"", "\"outtake\": \"takes_in\""))));
         assertRefused(
@@ -209,7 +232,7 @@ public class SimDescriptionTest {
                 Configuration.reginalds(),
                 Valid.value(HubMounting.of(Facing.DOWN, Facing.RIGHT)),
                 Valid.value(Constants.of(Map.of(Constant.MASS_KG, 18.0))),
-                Directions.reginalds().with(Mechanism.INTAKE, true));
+                Directions.reginalds().with(Mechanism.INTAKE, true).with(Mechanism.PARALLEL_DEAD_WHEEL, true));
 
         String said = SimDescription.described(differs);
 
@@ -217,6 +240,8 @@ public class SimDescriptionTest {
         assertTrue(said, said.contains("Mass 18.0 kg (built 15.0)"));
         assertTrue(said, said.contains("hub logo DOWN, USB RIGHT (built logo RIGHT, USB UP)"));
         assertTrue(said, said.contains("intake pushes out on positive power (built takes in)"));
+        assertTrue(
+                said, said.contains("parallel_dead_wheel counts up going forward (built counts down going forward)"));
         assertFalse(said, said.contains("configuration"));
     }
 }
