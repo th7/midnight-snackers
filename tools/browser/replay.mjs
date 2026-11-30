@@ -399,6 +399,43 @@ async function aRunStillAddingTicksIsFollowedInTheModel(browser, base, ticks) {
 // Which field you are looking at is a thing to change while looking at it, not a sentence about what
 // somebody chose in a query string. Low is the committed model, so choosing it is also the one path
 // here that draws a field nobody had to build.
+async function steppingThroughARunBuildsNoShaderAfterItsFirstDrawing(browser, base, ticks) {
+  const { open, threw } = await opened(browser, `${base}/runs/1/`);
+  try {
+    const visiting = ticks.map((tick, i) => i);
+    for (const i of visiting) {
+      await scrubTo(open, i);
+      await twoFrames(open);
+    }
+    await open.evaluate(() => {
+      window.shadersBuilt = { linked: 0, deleted: 0 };
+      for (const context of [WebGLRenderingContext, WebGL2RenderingContext]) {
+        const link = context.prototype.linkProgram;
+        const remove = context.prototype.deleteProgram;
+        context.prototype.linkProgram = function (program) {
+          window.shadersBuilt.linked++;
+          return link.call(this, program);
+        };
+        context.prototype.deleteProgram = function (program) {
+          window.shadersBuilt.deleted++;
+          return remove.call(this, program);
+        };
+      }
+    });
+    for (const i of visiting.concat(visiting)) {
+      await scrubTo(open, i);
+      await twoFrames(open);
+    }
+    const built = await open.evaluate(() => window.shadersBuilt);
+    check(faults(threw).length === 0, `stepping through the run threw: ${faults(threw).join('; ')}`);
+    check(built.linked === 0 && built.deleted === 0,
+          `stepping through ticks the view had already drawn linked ${built.linked} shader programs and deleted `
+          + `${built.deleted}; each link stalls the page until the GPU has caught up`);
+  } finally {
+    await open.close();
+  }
+}
+
 async function theResolutionIsChosenOnThePage(browser, base) {
   const { open } = await opened(browser, `${base}/runs/1/`);
   try {
@@ -833,6 +870,7 @@ async function main() {
   try {
     solid = await theLiveViewDrawsTheFieldModel(browser, base, run);
     await aRunStillAddingTicksIsFollowedInTheModel(browser, base, run.ticks);
+    await steppingThroughARunBuildsNoShaderAfterItsFirstDrawing(browser, base, run.ticks);
     await theResolutionIsChosenOnThePage(browser, base);
     await theCollidersAreTheFirstThingTheSameControlOffers(browser, base);
     await theCostIsMeasuredWhenTheBoxIsTicked(browser, base);

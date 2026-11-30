@@ -92,7 +92,9 @@ export class FieldScene {
     this.hives = [];
     this.robot = null;
     this.trail = null;
+    this.trailPaint = new THREE.LineBasicMaterial({ color: 0xd84a05, transparent: true, opacity: 0.7 });
     this.overlay = new THREE.Group();
+    this.overlayPaints = new Map();
     this.scene.add(this.overlay);
   }
 
@@ -251,7 +253,6 @@ export class FieldScene {
     if (this.trail) {
       this.scene.remove(this.trail);
       this.trail.geometry.dispose();
-      this.trail.material.dispose();
       this.trail = null;
     }
     if (points.length < 2) {
@@ -265,7 +266,7 @@ export class FieldScene {
     });
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(line, 3));
-    this.trail = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: 0xd84a05, transparent: true, opacity: 0.7 }));
+    this.trail = new THREE.Line(geometry, this.trailPaint);
     this.scene.add(this.trail);
   }
 
@@ -273,7 +274,6 @@ export class FieldScene {
     for (const drawn of this.overlay.children.slice()) {
       this.overlay.remove(drawn);
       drawn.geometry.dispose();
-      drawn.material.dispose();
     }
     let colour = 0x4caf50;
     for (const op of ops) {
@@ -461,7 +461,10 @@ export class FieldScene {
     });
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(line, 3));
-    return new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: colour }));
+    if (!this.overlayPaints.has(colour)) {
+      this.overlayPaints.set(colour, new THREE.LineBasicMaterial({ color: colour }));
+    }
+    return new THREE.Line(geometry, this.overlayPaints.get(colour));
   }
 }
 
