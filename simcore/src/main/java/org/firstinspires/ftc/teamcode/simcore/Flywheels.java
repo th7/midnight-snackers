@@ -39,18 +39,21 @@ public final class Flywheels {
     private final Flywheel.TicksPerTurn ticksPerTurn;
     private final double frontDiameterInches;
     private final double backDiameterInches;
+    private final double sagVoltsPerVolt;
 
     private Flywheels(
             Feedforward front,
             Feedforward back,
             Flywheel.TicksPerTurn ticksPerTurn,
             double frontDiameterInches,
-            double backDiameterInches) {
+            double backDiameterInches,
+            double sagVoltsPerVolt) {
         this.front = front;
         this.back = back;
         this.ticksPerTurn = ticksPerTurn;
         this.frontDiameterInches = frontDiameterInches;
         this.backDiameterInches = backDiameterInches;
+        this.sagVoltsPerVolt = sagVoltsPerVolt;
     }
 
     public static Checked<Flywheels> of(
@@ -58,14 +61,20 @@ public final class Flywheels {
             Feedforward back,
             Flywheel.TicksPerTurn ticksPerTurn,
             double frontDiameterInches,
-            double backDiameterInches) {
+            double backDiameterInches,
+            double sagVoltsPerVolt) {
         for (double diameter : new double[] {frontDiameterInches, backDiameterInches}) {
             if (!(diameter > 0 && Double.isFinite(diameter))) {
                 return Checked.rejected(
                         "a flywheel's diameter is a positive, finite number of inches, not " + diameter);
             }
         }
-        return Checked.ok(new Flywheels(front, back, ticksPerTurn, frontDiameterInches, backDiameterInches));
+        if (!(sagVoltsPerVolt >= 0 && Double.isFinite(sagVoltsPerVolt))) {
+            return Checked.rejected("the flywheels sag the battery by a finite number of volts, 0 or more, for each"
+                    + " volt they are driven past their back-EMF, not " + sagVoltsPerVolt);
+        }
+        return Checked.ok(
+                new Flywheels(front, back, ticksPerTurn, frontDiameterInches, backDiameterInches, sagVoltsPerVolt));
     }
 
     public Feedforward motor(Side side) {
@@ -91,6 +100,14 @@ public final class Flywheels {
         return new Turning(Way.STILL, rpm, surface);
     }
 
+    public double volts(
+            double batteryVolts, Power front, double frontTicksPerSecond, Power back, double backTicksPerSecond) {
+        double f = front.value(), b = back.value();
+        double backEmf = f * this.front.kVVoltSecondsPerTick() * frontTicksPerSecond
+                + b * this.back.kVVoltSecondsPerTick() * backTicksPerSecond;
+        return (batteryVolts + sagVoltsPerVolt * backEmf) / (1 + sagVoltsPerVolt * (f * f + b * b));
+    }
+
     public static double mismatch(Turning front, Turning back) {
         return front.surfaceInPerS() - back.surfaceInPerS();
     }
@@ -98,6 +115,7 @@ public final class Flywheels {
     @Override
     public String toString() {
         return "flywheels turned by front " + front + " and back " + back + ", " + ticksPerTurn + ", "
-                + frontDiameterInches + " in and " + backDiameterInches + " in across";
+                + frontDiameterInches + " in and " + backDiameterInches + " in across, sagging the battery "
+                + sagVoltsPerVolt + " V per V";
     }
 }

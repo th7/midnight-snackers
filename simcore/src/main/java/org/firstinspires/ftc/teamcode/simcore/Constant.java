@@ -279,6 +279,15 @@ public enum Constant {
             3.78,
             1.5,
             6),
+    FLYWHEEL_SAG_VOLTS_PER_VOLT(
+            Group.LAUNCHER,
+            "Flywheel sag",
+            "V per V",
+            "How far the battery's voltage drops for each volt a flywheel's motor is driven past its own back-EMF,"
+                    + " at full power: a stalled wheel at full power draws the most.",
+            0.15,
+            0,
+            1),
     LAUNCHER_HEIGHT_IN(
             Group.LAUNCH,
             "Exit height",

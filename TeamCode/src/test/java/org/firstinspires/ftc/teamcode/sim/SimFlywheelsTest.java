@@ -8,6 +8,7 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import java.util.ArrayList;
 import java.util.List;
 import org.firstinspires.ftc.teamcode.simcore.Directions;
 import org.firstinspires.ftc.teamcode.simcore.Flywheels;
@@ -33,6 +34,7 @@ public class SimFlywheelsTest {
         private DcMotorEx flywheelBack;
         double frontMeasured;
         double backMeasured;
+        final List<Double> volts = new ArrayList<>();
 
         SpinsTheFlywheels(DcMotorSimple.Direction front, double frontTicksPerSecond, double backTicksPerSecond) {
             this.front = front;
@@ -58,6 +60,7 @@ public class SimFlywheelsTest {
             flywheelBack.setVelocity(backTicksPerSecond);
             frontMeasured = flywheelFront.getVelocity();
             backMeasured = flywheelBack.getVelocity();
+            volts.add(hardwareMap.voltageSensor.iterator().next().getVoltage());
         }
     }
 
@@ -111,6 +114,19 @@ public class SimFlywheelsTest {
         double early = at(ticks, 0.2).front().rpm();
         assertTrue("turning the launch way at 0.2 s: " + early, early > 0);
         assertTrue("short of its speed at 0.2 s: " + early, early < RPM_AT_TARGET * 0.5);
+    }
+
+    @Test
+    public void theBatterySagsMostWhileTheWheelsSpinUpAndLessOnceTheyAreAtSpeed() {
+        SpinsTheFlywheels opMode =
+                new SpinsTheFlywheels(DcMotorSimple.Direction.REVERSE, TICKS_PER_SECOND, TICKS_PER_SECOND);
+        run(RobotDescription.reginalds(), opMode);
+
+        double spinningUp = opMode.volts.subList(0, 25).stream().mapToDouble(Double::doubleValue).min().orElseThrow();
+        double atSpeed = opMode.volts.get(opMode.volts.size() - 1);
+        assertTrue("sagged below 11 V while spinning up: " + spinningUp, spinningUp < 11);
+        assertTrue("above 11.5 V at speed: " + atSpeed, atSpeed > 11.5);
+        assertTrue("below the resting 12.5 V at speed: " + atSpeed, atSpeed < SimDevices.BATTERY_VOLTS);
     }
 
     @Test

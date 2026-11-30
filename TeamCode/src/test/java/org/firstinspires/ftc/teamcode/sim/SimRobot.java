@@ -760,8 +760,12 @@ public class SimRobot {
                 setting("rightFront", rightFront),
                 setting("leftBack", leftBack),
                 setting("rightBack", rightBack));
-        voltageSensor.voltage =
-                noise.battery().volts(Valid.value(Seconds.of(nanoTime() / 1e9)), wheels.map(Drivetrain.Setting::power));
+        voltageSensor.voltage = flywheels.volts(
+                noise.battery().volts(Valid.value(Seconds.of(nanoTime() / 1e9)), wheels.map(Drivetrain.Setting::power)),
+                applied.get(FLYWHEELS.get(Flywheels.Side.FRONT)),
+                spins.get(FLYWHEELS.get(Flywheels.Side.FRONT)).ticksPerSecond(),
+                applied.get(FLYWHEELS.get(Flywheels.Side.BACK)),
+                spins.get(FLYWHEELS.get(Flywheels.Side.BACK)).ticksPerSecond());
 
         driveTheRobot(wheels, dt);
         spinTheMotors(dt);

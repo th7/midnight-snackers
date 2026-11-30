@@ -132,7 +132,8 @@ public final class RobotDescription {
                                         back,
                                         ticks,
                                         constants.value(Constant.FLYWHEEL_FRONT_DIAMETER_IN),
-                                        constants.value(Constant.FLYWHEEL_BACK_DIAMETER_IN)))));
+                                        constants.value(Constant.FLYWHEEL_BACK_DIAMETER_IN),
+                                        constants.value(Constant.FLYWHEEL_SAG_VOLTS_PER_VOLT)))));
     }
 
     public boolean asBuilt() {

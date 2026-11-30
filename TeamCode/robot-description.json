@@ -56,6 +56,7 @@
     "flywheel_ticks_per_turn": 28,
     "flywheel_front_diameter_in": 3.78,
     "flywheel_back_diameter_in": 3.78,
+    "flywheel_sag_volts_per_volt": 0.15,
     "launcher_height_in": 14,
     "launcher_forward_in": -3.26,
     "launcher_left_in": 0,

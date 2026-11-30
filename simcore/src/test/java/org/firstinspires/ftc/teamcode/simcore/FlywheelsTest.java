@@ -90,11 +90,62 @@ public class FlywheelsTest {
         assertEquals(0.02, flywheels.motor(Flywheels.Side.BACK).kAVoltSecondsSquaredPerTick(), 0);
     }
 
+    private static Flywheels saggingByTheRecording() {
+        return Valid.value(RobotDescription.reginalds()
+                .with(Valid.value(Constants.of(java.util.Map.of(
+                        Constant.FLYWHEEL_SAG_VOLTS_PER_VOLT, 0.15,
+                        Constant.FLYWHEEL_FRONT_KV_VOLT_SECONDS_PER_TICK, 0.004084,
+                        Constant.FLYWHEEL_BACK_KV_VOLT_SECONDS_PER_TICK, 0.004084))))
+                .flywheels());
+    }
+
+    private static Power power(double value) {
+        return Valid.value(Power.of(value));
+    }
+
+    @Test
+    public void aStalledWheelAtFullPowerSagsTheBatteryTheMost() {
+        assertEquals(
+                10.434782608695652,
+                saggingByTheRecording().volts(12, power(1), 0, Power.none(), 0),
+                DELTA);
+    }
+
+    @Test
+    public void wheelsTurningAtSpeedSagTheBatteryLessThanWheelsStillStalled() {
+        assertEquals(
+                11.846623255813954,
+                saggingByTheRecording().volts(12, power(0.5), 1200, power(0.5), 1200),
+                DELTA);
+    }
+
+    @Test
+    public void aWheelDrivenBackwardsWhileTurningBackwardsSagsTheBatteryAsOneDrivenForwards() {
+        assertEquals(
+                11.074017391304348,
+                saggingByTheRecording().volts(12, power(-1), -1200, Power.none(), 0),
+                DELTA);
+    }
+
+    @Test
+    public void wheelsCoastingUnpoweredLeaveTheBatteryAlone() {
+        assertEquals(12, saggingByTheRecording().volts(12, Power.none(), 1200, Power.none(), -1200), DELTA);
+    }
+
+    @Test
+    public void flywheelsNeverSagTheBatteryByLessThanNothing() {
+        Feedforward motor = Valid.value(Feedforward.of(0.5, 0.004, 0.007));
+        Flywheel.TicksPerTurn ticks = Valid.value(Flywheel.TicksPerTurn.of(28));
+        String said = Flywheels.of(motor, motor, ticks, 3.78, 3.78, -0.1).fold(made -> "made " + made, rule -> rule);
+
+        assertTrue(said, said.contains("for each volt they are driven past their back-EMF, not -0.1"));
+    }
+
     @Test
     public void aWheelIsNeverAnythingButAPositiveFiniteSize() {
         Feedforward motor = Valid.value(Feedforward.of(0.5, 0.004, 0.007));
         Flywheel.TicksPerTurn ticks = Valid.value(Flywheel.TicksPerTurn.of(28));
-        String said = Flywheels.of(motor, motor, ticks, 0, 3.78).fold(made -> "made " + made, rule -> rule);
+        String said = Flywheels.of(motor, motor, ticks, 0, 3.78, 0.15).fold(made -> "made " + made, rule -> rule);
 
         assertTrue(said, said.contains("a flywheel's diameter is a positive, finite number of inches, not 0"));
     }
