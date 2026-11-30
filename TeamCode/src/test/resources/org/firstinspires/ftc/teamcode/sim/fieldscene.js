@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEFAULT_RESOLUTION, FIELD_SAID } from './field-default.js';
+import { Reginald } from './reginald.js';
 
 export const FIELD_IN = 141.17;
 export const FLOOR_Z = 0;
@@ -91,6 +92,7 @@ export class FieldScene {
     this.staticBalls = [];
     this.hives = [];
     this.robot = null;
+    this.reginald = null;
     this.trail = null;
     this.trailPaint = new THREE.LineBasicMaterial({ color: 0xd84a05, transparent: true, opacity: 0.7 });
     this.overlay = new THREE.Group();
@@ -222,7 +224,7 @@ export class FieldScene {
       alliance: hive.alliance
     })).filter((h) => h.group);
 
-    this.robot = this.#robotOf(model.robotIn || 18);
+    this.robot = this.#robotOf(model.robotIn || 18, model.moved[0] || { colour: '#ffef3f', radius: 1.4 });
     this.scene.add(this.robot);
     this.changed();
   }
@@ -234,6 +236,14 @@ export class FieldScene {
     this.robot.visible = true;
     this.robot.position.set(pose.x, pose.y, 0);
     this.robot.rotation.z = pose.heading;
+    this.changed();
+  }
+
+  showMechanisms(mechanisms, wound) {
+    if (!this.reginald) {
+      return;
+    }
+    this.reginald.show(mechanisms, wound);
     this.changed();
   }
 
@@ -364,14 +374,20 @@ export class FieldScene {
     return ball;
   }
 
-  #robotOf(size) {
+  // The cube the simulator collides, drawn see-through so the mechanisms inside it can be watched.
+  #robotOf(size, pollen) {
     const group = new THREE.Group();
-    const body = new THREE.Mesh(
-        new THREE.BoxGeometry(size, size, size),
-        new THREE.MeshStandardMaterial({ color: 0x2f6fb5, roughness: 0.45, metalness: 0.1 }));
+    const shape = new THREE.BoxGeometry(size, size, size);
+    const body = new THREE.Mesh(shape, new THREE.MeshStandardMaterial({
+      color: 0x2f6fb5, roughness: 0.45, metalness: 0.1, transparent: true, opacity: 0.16, depthWrite: false }));
     body.position.z = size / 2;
-    body.castShadow = true;
     group.add(body);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(shape), new THREE.LineBasicMaterial({ color: 0x2f6fb5 }));
+    edges.position.z = size / 2;
+    group.add(edges);
+
+    this.reginald = new Reginald(pollen);
+    group.add(this.reginald.group);
 
     const arrow = new THREE.Group();
     const paint = new THREE.MeshStandardMaterial({ color: 0xffc24a, roughness: 0.5 });

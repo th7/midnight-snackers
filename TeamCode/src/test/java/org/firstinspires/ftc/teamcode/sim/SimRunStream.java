@@ -608,6 +608,7 @@ public final class SimRunStream {
         JsonObject spinner = new JsonObject();
         spinner.addProperty("way", tick.mechanisms.spinner().way().name().toLowerCase(Locale.ROOT));
         spinner.add("speed", GSON.toJsonTree(tick.mechanisms.spinner().ofFull()));
+        spinner.add("turns", GSON.toJsonTree(tick.mechanisms.spinnerTurns()));
         mechanisms.add("spinner", spinner);
         JsonObject ramp = new JsonObject();
         ramp.add("degrees", GSON.toJsonTree(tick.mechanisms.rampDegrees()));

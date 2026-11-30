@@ -128,7 +128,7 @@ public class SimAssetsTest {
     @Test
     public void everyAssetTheLiveViewAsksForIsOneTheBenchServes() throws IOException {
         Set<String> asked = new TreeSet<>();
-        for (String module : List.of("fieldscene.js", "framecost.js", "webcam.js")) {
+        for (String module : List.of("fieldscene.js", "reginald.js", "framecost.js", "webcam.js")) {
             assertEquals(module + " is what the live view loads", 200, SimAssets.serve(module).status);
             Matcher named = Pattern.compile("['\"]([A-Za-z0-9_./-]+\\.(?:glb|png|js))['\"]")
                     .matcher(SimAssets.page(module));

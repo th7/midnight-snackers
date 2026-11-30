@@ -695,6 +695,7 @@ public class SimRobot {
                 held.count(),
                 intakeWay,
                 spinnerTurning,
+                spinnerTurns,
                 ramp.degrees(),
                 ramp.up(description.constants().value(Constant.RAMP_UP_DEGREES)),
                 fed,

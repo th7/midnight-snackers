@@ -121,7 +121,7 @@ public class SimRunStreamTest {
     }
 
     @Test
-    public void aTickSaysWhatTheRobotHoldsAndHowItsIntakeSpinnerAndRampTurn() {
+    public void aTickSaysWhatTheRobotHoldsAndHowItsIntakeSpinnerAndRampTurnAndHowFarTheSpinnerHasTurned() {
         Heard heard = new Heard();
         SimRecording.Tick taking = SimRecording.Tick.at(
                         1, new Pose2d(0, 0, 0), "", new double[] {0, 0, 0, 0}, List.of())
@@ -129,6 +129,7 @@ public class SimRunStreamTest {
                         1,
                         Intake.Way.IN,
                         new Spinner.Turning(Spinner.Way.CLOCKWISE, 0.9),
+                        3.25,
                         36.45,
                         true,
                         1,
@@ -143,7 +144,7 @@ public class SimRunStreamTest {
         SimRunStream.accept(SimRunStream.tick(tick(2, "quiet")), heard);
 
         assertEquals(
-                "{\"held\":1,\"intake\":\"in\",\"spinner\":{\"way\":\"clockwise\",\"speed\":0.9},"
+                "{\"held\":1,\"intake\":\"in\",\"spinner\":{\"way\":\"clockwise\",\"speed\":0.9,\"turns\":3.25},"
                         + "\"ramp\":{\"degrees\":36.45,\"up\":true},\"fed\":1,\"handing\":\"handing\","
                         + "\"flywheels\":{\"front\":{\"way\":\"launching\",\"rpm\":2571.5},"
                         + "\"back\":{\"way\":\"wrong_way\",\"rpm\":-100.0},\"mismatch\":528.5},"
@@ -151,7 +152,7 @@ public class SimRunStreamTest {
                 heard.ticks.get(0).get("mechanisms").toString());
         assertEquals(
                 "a still robot holding nothing says so",
-                "{\"held\":0,\"intake\":\"still\",\"spinner\":{\"way\":\"still\",\"speed\":0.0},"
+                "{\"held\":0,\"intake\":\"still\",\"spinner\":{\"way\":\"still\",\"speed\":0.0,\"turns\":0.0},"
                         + "\"ramp\":{\"degrees\":0.0,\"up\":false},\"fed\":0,"
                         + "\"handing\":\"spinner_not_clockwise\","
                         + "\"flywheels\":{\"front\":{\"way\":\"still\",\"rpm\":0.0},"

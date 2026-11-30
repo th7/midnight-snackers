@@ -962,7 +962,8 @@ drive motor, in the order the **drivebase** names them, `LF`, `RF`, `LB`,
 dashboard packets drawn that loop, where the balls are (each as x, y, z), how
 many each alliance has **scored**, for a TeleOp what each gamepad read, and
 the robot's mechanisms: how many pollen it **holds**, which way its intake
-turns, which way the **spinner** turns and at what fraction of full speed, and the
+turns, which way the **spinner** turns, at what fraction of full speed and how many
+turns it has made since the run began, and the
 **ramp**'s angle and whether it is up, how many pollen have been **fed**, and whether
 the spindexer is handing one over or why not. The replay page marks an intake pushing out, a
 spinner turning counterclockwise and a ramp down while the spinner turns as the wrong
@@ -1054,6 +1055,20 @@ assembly's own tessellation — drawn with three.js by `fieldscene.js`, which
 is the one renderer of it: the field page and the live view both build
 their picture from it and add their own. It needs the assets, so a page
 gets it only when it is served somewhere they resolve.
+
+**Mechanism drawing** — Reginald's mechanisms drawn inside the **field scene**'s
+robot, whose cube is see-through so they can be watched: the intake's roller and the
+spindexer where the CAD puts them, the **ramp** under the spindexer, and the two
+**flywheels** either side of the launch exit with a pollen between them while the
+launcher holds one. Each tick sets them: the spindexer turned as far as the tick
+says the **spinner** has turned, the **held** pollen in its pockets, the ramp at its
+angle. Each is green while it works, grey while idle, and red where the panel beside
+it flags the wrong way. A flywheel at speed turns faster than a frame can show, so it is
+drawn turning slowly, and the ring beside it fills with its rpm out of the HD Hex's
+6,000; the roller too turns at a rate meant to be seen. How far the roller and the
+wheels have been drawn turning is worked out tick by tick from the first, so a tick
+scrubbed back to is drawn as it was. They are stand-ins at the CAD's places, not its
+shape, and the **flat drawing** does not draw them. Module: `reginald.js`.
 
 **Shading** — What of the CAD's own surface a model carries, and the second
 thing **resolution** decides. *A colour apiece* is the lowest model, as it

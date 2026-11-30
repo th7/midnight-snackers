@@ -132,6 +132,12 @@ __IMPORTMAP__
       <span><i style="border: 2px solid #3F51B5"></i>localizer estimate</span>
       <span><i style="border: 2px solid #4CAF50"></i>target and planned path</span>
     </div>
+    <div class="legend" id="mechanism-legend" hidden>
+      <span><i data-showing="working"></i>working</span>
+      <span><i data-showing="wrong"></i>the wrong way, as the panel flags it</span>
+      <span><i data-showing="idle"></i>idle</span>
+      <span>a flywheel's ring fills with its speed</span>
+    </div>
     <div class="controls">
       <button id="play">Play</button>
       <button id="follow" hidden aria-pressed="true">Following live</button>
@@ -248,6 +254,7 @@ __IMPORTMAP__
   const FIELD = __FIELD__;
   const HALF = FIELD_IN / 2, TILE_IN = FIELD_IN / 6;
   const canvas = document.getElementById('field');
+  const mechanismLegend = document.getElementById('mechanism-legend');
   const ctx = canvas.getContext('2d');
   const solidCanvas = document.getElementById('solid');
   const fieldMsg = document.getElementById('field-msg');
@@ -788,6 +795,18 @@ __IMPORTMAP__
     ctx.fill(); ctx.stroke();
   }
 
+  // Ticks only ever arrive on the end, so how far the roller and the wheels have been turned by a
+  // tick is worked out once, in order, and kept.
+  let windOn = null, UNWOUND = null;
+  const wound = [];
+  function woundAt(upTo) {
+    if (!wound.length) wound.push(UNWOUND);
+    for (let i = wound.length; i <= upTo; i++) {
+      wound.push(windOn(wound[i - 1], ticks[i].mechanisms, ticks[i].t - ticks[i - 1].t));
+    }
+    return wound[upTo];
+  }
+
   function latestPackets(upTo) {
     for (let i = upTo; i >= 0; i--) if (ticks[i].packets.length) return ticks[i].packets;
     return [];
@@ -812,6 +831,7 @@ __IMPORTMAP__
     if (standing) solid.standAt(standing.eye, facing(), DRIVER_FOV * 180 / Math.PI);
     if (!tick) return;
     solid.showRobot(tick);
+    solid.showMechanisms(tick.mechanisms, woundAt(index));
     solid.showPieces(latestPieces(index));
     solid.showTilts(ticks[index].tilt || null);
     solid.showTrail(ticks.slice(0, index + 1).map(t => [t.x, t.y]));
@@ -1295,6 +1315,11 @@ __IMPORTMAP__
 
   async function drawTheFieldModel() {
     const { FieldScene, MODELS, DEFAULT_RESOLUTION, LOWEST_RESOLUTION, FIELD_SAID } = await import(ASSETS + 'fieldscene.js');
+    const reginald = await import(ASSETS + 'reginald.js');
+    ({ windOn, UNWOUND } = reginald);
+    for (const swatch of mechanismLegend.querySelectorAll('[data-showing]')) {
+      swatch.style.background = reginald.SHOWING[swatch.dataset.showing];
+    }
     const view = new FieldScene({ canvas: solidCanvas, assets: ASSETS, background: token('--bg') });
     view.fit(solidCanvas.width, solidCanvas.height);
     // High unless asked for less, and down to the lowest -- which is always there, committed for the
@@ -1335,6 +1360,7 @@ __IMPORTMAP__
     drawing = 'solid';
     canvas.hidden = true;
     solidCanvas.hidden = false;
+    mechanismLegend.hidden = false;
     if (fellBack) {
       fieldProblem = 'The field at ' + askedFor + ' resolution has not been built, so this is the low one.';
     }
@@ -1464,6 +1490,7 @@ __IMPORTMAP__
     get framesWhenReady() { return framesWhenReady; },
     get framesDrawn() { return solid ? solid.renderer.info.render.frame : 0; },
     get scene() { return solid && solid.scene; },
+    get reginald() { return solid && solid.reginald ? solid.reginald.shown : null; },
     get robot() {
       const r = solid && solid.robot;
       return r ? { x: r.position.x, y: r.position.y, heading: r.rotation.z } : null;

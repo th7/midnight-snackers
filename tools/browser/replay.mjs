@@ -64,12 +64,12 @@ function aRunToPlay(model) {
           fed: 0, handing: 'spinner_not_clockwise',
           flywheels: { front: { way: 'still', rpm: 0 }, back: { way: 'still', rpm: 0 }, mismatch: 0 },
           launcher: { launched: 0 } },
-        { held: 1, intake: 'in', spinner: { way: 'clockwise', speed: 0.9 }, ramp: { degrees: 36.45, up: true },
+        { held: 1, intake: 'in', spinner: { way: 'clockwise', speed: 0.9, turns: 0.2 }, ramp: { degrees: 36.45, up: true },
           fed: 1, handing: 'handing',
           flywheels: { front: { way: 'launching', rpm: 2571.4 }, back: { way: 'launching', rpm: 2400 },
                        mismatch: 33.9 },
           launcher: { launched: 1 } },
-        { held: 2, intake: 'out', spinner: { way: 'counterclockwise', speed: 0.5 }, ramp: { degrees: 10, up: false },
+        { held: 2, intake: 'out', spinner: { way: 'counterclockwise', speed: 0.5, turns: 0.15 }, ramp: { degrees: 10, up: false },
           fed: 1, handing: 'ramp_down',
           flywheels: { front: { way: 'wrong_way', rpm: -1000 }, back: { way: 'launching', rpm: 2571.4 },
                        mismatch: -706.2 },
@@ -365,6 +365,59 @@ async function theLiveViewDrawsTheFieldModel(browser, base, run) {
     check(feeding.mismatch === '34 in/s front faster',
           `a tick whose front flywheel runs faster shows the mismatch "${feeding.mismatch}"`);
     check(feeding.wrong.length === 0, `a robot taking in and feeding shows ${feeding.wrong.join(', ')} the wrong way`);
+    const fed = await open.evaluate(() => window.replayPage.reginald);
+    check(fed.intake.showing === 'working', `an intake taking in is drawn ${fed.intake.showing}, not working`);
+    check(fed.intake.turns > 0, `an intake taking in for a quarter second has turned its roller ${fed.intake.turns}`);
+    check(fed.spinner.showing === 'working', `a spinner turning clockwise is drawn ${fed.spinner.showing}`);
+    check(Math.abs(fed.spinner.turns - 0.2) < 1e-6,
+          `the spinner is drawn ${fed.spinner.turns} turns round, not the tick's 0.2`);
+    check(fed.ramp.showing === 'working' && Math.abs(fed.ramp.degrees - 36.45) < 0.01,
+          `a ramp up at 36.45° is drawn ${fed.ramp.showing} at ${fed.ramp.degrees}°`);
+    check(fed.front.showing === 'working' && fed.back.showing === 'working',
+          `two flywheels launching are drawn ${fed.front.showing} and ${fed.back.showing}`);
+    check(fed.front.speed > fed.back.speed && fed.back.speed > 0.3 && fed.front.speed < 0.5,
+          `flywheels at 2571 and 2400 rpm of the HD Hex's 6000 fill their rings ${fed.front.speed} and ${fed.back.speed}`);
+    check(fed.front.turns > 0 && fed.back.turns < 0,
+          `two wheels throwing a pollen between them turn opposite ways, not ${fed.front.turns} and ${fed.back.turns}`);
+    check(fed.held === 1, `a robot holding one pollen draws ${fed.held} in its spindexer`);
+    check(!fed.inLauncher, 'a launcher that has thrown its pollen still draws one in it');
+    check(fed.colours.working !== fed.colours.idle && fed.colours.working !== fed.colours.wrong
+          && fed.colours.idle !== fed.colours.wrong,
+          `working, idle and wrong are drawn ${JSON.stringify(fed.colours)}, which cannot be told apart`);
+
+    await scrubTo(open, 2);
+    await twoFrames(open);
+    const wrongWay = await open.evaluate(() => window.replayPage.reginald);
+    const showingWrong = ['intake', 'spinner', 'ramp', 'front', 'back'].filter((p) => wrongWay[p].showing === 'wrong');
+    check(showingWrong.join(',') === 'intake,spinner,ramp,front',
+          `pushing out, turning counterclockwise, a ramp down while the spinner turns and a flywheel turning `
+          + `backward are drawn wrong on ${showingWrong.join(', ') || 'nothing'}`);
+    check(wrongWay.intake.turns < fed.intake.turns,
+          `an intake pushing out turned its roller from ${fed.intake.turns} on to ${wrongWay.intake.turns}`);
+    check(wrongWay.front.turns < fed.front.turns,
+          `a front flywheel turning backward turned from ${fed.front.turns} on to ${wrongWay.front.turns}`);
+    check(wrongWay.held === 2, `a robot holding two pollen draws ${wrongWay.held} in its spindexer`);
+    check(wrongWay.inLauncher, 'a launcher holding a pollen it cannot throw draws none in it');
+
+    await scrubTo(open, 0);
+    await twoFrames(open);
+    const rest = await open.evaluate(() => window.replayPage.reginald);
+    const notIdle = ['intake', 'spinner', 'ramp', 'front', 'back'].filter((p) => rest[p].showing !== 'idle');
+    check(notIdle.length === 0, `a robot doing nothing draws ${notIdle.join(', ')} as busy`);
+    check(rest.spinner.turns === 0, `a tick that says nothing of the spinner's turns draws it ${rest.spinner.turns} round`);
+    check(rest.held === 0 && !rest.inLauncher, `a robot holding nothing draws ${rest.held} pollen`);
+    await scrubTo(open, 1);
+    await twoFrames(open);
+    const again = await open.evaluate(() => window.replayPage.reginald);
+    check(again.intake.turns === fed.intake.turns && again.front.turns === fed.front.turns,
+          `scrubbing back to a tick draws its roller and wheels at ${again.intake.turns} and ${again.front.turns}, `
+          + `not the ${fed.intake.turns} and ${fed.front.turns} they were drawn at before`);
+    const legend = await open.evaluate(() => {
+      const shown = document.getElementById('mechanism-legend');
+      return shown && !shown.hidden ? shown.textContent : '';
+    });
+    check(/working/.test(legend) && /wrong way/.test(legend) && /idle/.test(legend),
+          `the solid view's legend says "${legend}", which does not say what its colours mean`);
     check(Math.abs(tipped.Blue - ended.leaning.Blue) > 0.01,
           `the blue hive leans ${tipped.Blue} on the tick that tips it and ${ended.leaning.Blue} at rest, `
           + 'so the live view is not leaning it');

@@ -211,6 +211,18 @@ public class SimSpindexerTest {
     }
 
     @Test
+    public void aSpinnerAtFullSpeedClockwiseRecordsAlmostOneTurnASecond() {
+        List<SimRecording.Tick> ticks = run(RobotDescription.reginalds(), new Pulses(2500, 600));
+        SimRecording.Tick first = ticks.get(0);
+        SimRecording.Tick last = ticks.get(ticks.size() - 1);
+
+        assertEquals(
+                0.9917,
+                (last.mechanisms.spinnerTurns() - first.mechanisms.spinnerTurns()) / (last.seconds - first.seconds),
+                0.01);
+    }
+
+    @Test
     public void aSpinnerPulsedAtTwentyFourHundredMicrosecondsTurnsClockwiseAtNinetyPercent() {
         Spinner.Turning turning =
                 last(run(RobotDescription.reginalds(), new Pulses(2400, 600))).spinner();
