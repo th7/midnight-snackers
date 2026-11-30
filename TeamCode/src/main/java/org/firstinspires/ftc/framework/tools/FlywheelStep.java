@@ -24,14 +24,17 @@ import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 
 @TeleOp(name = "Flywheel step", group = "Measure")
 public class FlywheelStep extends com.qualcomm.robotcore.eventloop.opmode.OpMode {
-    public static final double TARGET_TICKS_PER_SECOND = 1200;
-    public static final double RECORD_SECONDS = 10;
+    public static final List<StepPlan.Phase> PHASES = List.of(
+            new StepPlan.Step(1200, 10), new StepPlan.Coast(10), new StepPlan.Step(1800, 10), new StepPlan.Coast(10));
     public static final double TICKS_PER_TURN = 28;
     public static final double SETTLED_FRACTION = 0.02;
     public static final String FRONT = "flywheelFront";
     public static final String BACK = "flywheelBack";
     public static final String HEADER =
-            "seconds,front_ticks_per_second,back_ticks_per_second,front_amps,back_amps,battery_volts";
+            "seconds,front_ticks_per_second,back_ticks_per_second,front_amps,back_amps,battery_volts,target_ticks_per_second";
+
+    private record PhaseResponse(
+            int index, StepPlan.Phase phase, double startedAt, StepResponse front, StepResponse back) {}
 
     private enum State {
         WAITING,
@@ -42,14 +45,15 @@ public class FlywheelStep extends com.qualcomm.robotcore.eventloop.opmode.OpMode
     private final LongSupplier nanoClock;
     private final Supplier<File> saveTo;
     private final StringBuilder rows = new StringBuilder();
-    private final StepResponse frontResponse = new StepResponse(TARGET_TICKS_PER_SECOND);
-    private final StepResponse backResponse = new StepResponse(TARGET_TICKS_PER_SECOND);
+    private final StepPlan plan = new StepPlan(PHASES);
+    private final List<PhaseResponse> responses = new ArrayList<>();
     private DcMotorEx front;
     private DcMotorEx back;
     private VoltageSensor battery;
     private PIDFCoefficients frontGains;
     private PIDFCoefficients backGains;
     private State state = State.WAITING;
+    private boolean bothAtRest = true;
     private long startedAt;
     private double voltsAtStart;
     private double lastSeconds;
@@ -86,11 +90,7 @@ public class FlywheelStep extends com.qualcomm.robotcore.eventloop.opmode.OpMode
 
     @Override
     public void init_loop() {
-        telemetry.addLine(String.format(
-                Locale.US,
-                "Start spins both flywheels from rest to %.0f ticks/s and records them for %.0f s.",
-                TARGET_TICKS_PER_SECOND,
-                RECORD_SECONDS));
+        telemetry.addLine("Start records both flywheels through: " + planned() + ".");
         telemetry.addLine("Load no pollen, and let both wheels come to rest first.");
         telemetry.addData(FRONT + " PIDF", gains(frontGains));
         telemetry.addData(BACK + " PIDF", gains(backGains));
@@ -108,10 +108,10 @@ public class FlywheelStep extends com.qualcomm.robotcore.eventloop.opmode.OpMode
     public void loop() {
         if (state == State.RECORDING) {
             double seconds = (nanoClock.getAsLong() - startedAt) / 1e9;
-            if (seconds > RECORD_SECONDS) {
-                finish();
+            if (plan.at(seconds, bothAtRest) instanceof StepPlan.Running running) {
+                record(seconds, running);
             } else {
-                record(seconds);
+                finish();
             }
         }
         if (state == State.DONE) {
@@ -130,9 +130,23 @@ public class FlywheelStep extends com.qualcomm.robotcore.eventloop.opmode.OpMode
         back.setPower(0);
     }
 
-    private void record(double seconds) {
-        front.setVelocity(TARGET_TICKS_PER_SECOND);
-        back.setVelocity(TARGET_TICKS_PER_SECOND);
+    private void record(double seconds, StepPlan.Running running) {
+        double target = running.phase() instanceof StepPlan.Step step ? step.ticksPerSecond() : 0;
+        if (responses.isEmpty() || responses.get(responses.size() - 1).index() != running.index()) {
+            responses.add(new PhaseResponse(
+                    running.index(),
+                    running.phase(),
+                    seconds - running.secondsIn(),
+                    new StepResponse(target),
+                    new StepResponse(target)));
+        }
+        if (running.phase() instanceof StepPlan.Step) {
+            front.setVelocity(target);
+            back.setVelocity(target);
+        } else {
+            front.setPower(0);
+            back.setPower(0);
+        }
         double frontVelocity = front.getVelocity();
         double backVelocity = back.getVelocity();
         double frontAmps = front.getCurrent(CurrentUnit.AMPS);
@@ -140,19 +154,23 @@ public class FlywheelStep extends com.qualcomm.robotcore.eventloop.opmode.OpMode
         lastVolts = battery.getVoltage();
         lastSeconds = seconds;
         samples++;
-        frontResponse.add(seconds, frontVelocity);
-        backResponse.add(seconds, backVelocity);
+        bothAtRest = frontVelocity == 0 && backVelocity == 0;
+        PhaseResponse response = responses.get(responses.size() - 1);
+        response.front().add(running.secondsIn(), frontVelocity);
+        response.back().add(running.secondsIn(), backVelocity);
         rows.append(String.format(
                         Locale.US,
-                        "%.4f,%.1f,%.1f,%.3f,%.3f,%.3f",
+                        "%.4f,%.1f,%.1f,%.3f,%.3f,%.3f,%.0f",
                         seconds,
                         frontVelocity,
                         backVelocity,
                         frontAmps,
                         backAmps,
-                        lastVolts))
+                        lastVolts,
+                        target))
                 .append('\n');
         telemetry.addData("seconds", "%.2f", seconds);
+        telemetry.addData("phase", described(running.phase()));
         telemetry.addData(FRONT + " rpm", "%.0f", rpm(frontVelocity));
         telemetry.addData(BACK + " rpm", "%.0f", rpm(backVelocity));
     }
@@ -162,20 +180,70 @@ public class FlywheelStep extends com.qualcomm.robotcore.eventloop.opmode.OpMode
         back.setPower(0);
         state = State.DONE;
         List<String> lines = new ArrayList<>();
-        lines.add("target ticks per second: " + TARGET_TICKS_PER_SECOND);
-        lines.add(String.format(Locale.US, "target rpm: %.0f", rpm(TARGET_TICKS_PER_SECOND)));
+        lines.add("plan: " + planned());
         lines.add(FRONT + " RUN_USING_ENCODER PIDF: " + gains(frontGains));
         lines.add(BACK + " RUN_USING_ENCODER PIDF: " + gains(backGains));
         lines.add(String.format(Locale.US, "battery volts at start: %.3f", voltsAtStart));
         lines.add(String.format(Locale.US, "battery volts at end: %.3f", lastVolts));
         lines.add(String.format(Locale.US, "samples: %d over %.2f s", samples, lastSeconds));
-        lines.addAll(described(FRONT, frontResponse));
-        lines.addAll(described(BACK, backResponse));
+        for (PhaseResponse response : responses) {
+            lines.add(String.format(
+                    Locale.US,
+                    "phase %d, %s, from %.2f s:",
+                    response.index() + 1,
+                    described(response.phase()),
+                    response.startedAt()));
+            if (response.phase() instanceof StepPlan.Step) {
+                lines.addAll(stepped(FRONT, response.front()));
+                lines.addAll(stepped(BACK, response.back()));
+            } else {
+                lines.add(coasted(FRONT, response.front()));
+                lines.add(coasted(BACK, response.back()));
+            }
+        }
         lines.addAll(saved(lines));
         summary = lines;
     }
 
-    private List<String> described(String name, StepResponse response) {
+    private String planned() {
+        List<String> phases = new ArrayList<>();
+        for (StepPlan.Phase phase : plan.phases()) {
+            phases.add(described(phase));
+        }
+        return String.join(", then ", phases);
+    }
+
+    private static String described(StepPlan.Phase phase) {
+        if (phase instanceof StepPlan.Step step) {
+            return String.format(
+                    Locale.US,
+                    "step to %.0f ticks/s (%.0f rpm) for %.0f s",
+                    step.ticksPerSecond(),
+                    rpm(step.ticksPerSecond()),
+                    step.seconds());
+        }
+        if (phase instanceof StepPlan.Coast coast) {
+            return String.format(Locale.US, "coast unpowered until at rest, for at most %.0f s", coast.atMostSeconds());
+        }
+        return phase.toString();
+    }
+
+    private static String coasted(String name, StepResponse response) {
+        OptionalDouble rested = response.settledWithin(0);
+        double from = response.first().map(StepResponse.Sample::value).orElse(0.0);
+        return rested.isPresent()
+                ? String.format(
+                        Locale.US, "%s coasted from %.0f ticks/s to rest at %.2f s", name, from, rested.getAsDouble())
+                : String.format(
+                        Locale.US,
+                        "%s coasted from %.0f ticks/s and was still at %.0f ticks/s at %.2f s",
+                        name,
+                        from,
+                        response.last().map(StepResponse.Sample::value).orElse(0.0),
+                        response.last().map(StepResponse.Sample::seconds).orElse(0.0));
+    }
+
+    private static List<String> stepped(String name, StepResponse response) {
         List<String> lines = new ArrayList<>();
         response.peak()
                 .ifPresent(peak -> lines.add(String.format(
@@ -199,7 +267,7 @@ public class FlywheelStep extends com.qualcomm.robotcore.eventloop.opmode.OpMode
                                 "%s not settled within %.0f%% by %.2f s",
                                 name,
                                 SETTLED_FRACTION * 100,
-                                lastSeconds));
+                                response.last().map(StepResponse.Sample::seconds).orElse(0.0)));
         return lines;
     }
 

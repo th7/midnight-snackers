@@ -19,6 +19,14 @@ public final class StepResponse {
         samples.add(new Sample(seconds, value));
     }
 
+    public Optional<Sample> first() {
+        return samples.isEmpty() ? Optional.empty() : Optional.of(samples.get(0));
+    }
+
+    public Optional<Sample> last() {
+        return samples.isEmpty() ? Optional.empty() : Optional.of(samples.get(samples.size() - 1));
+    }
+
     public Optional<Sample> peak() {
         Sample peak = null;
         for (Sample sample : samples) {

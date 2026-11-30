@@ -57,4 +57,27 @@ public class StepResponseTest {
 
         assertEquals(OptionalDouble.of(0.5), response.settledWithin(0.02));
     }
+
+    @Test
+    public void itsFirstAndLastAreTheSamplesItWasGivenFirstAndLast() {
+        assertEquals(
+                Optional.of(new StepResponse.Sample(0, 0)), overshootingTo100().first());
+        assertEquals(
+                Optional.of(new StepResponse.Sample(5, 101)),
+                overshootingTo100().last());
+        assertEquals(Optional.empty(), new StepResponse(100).first());
+        assertEquals(Optional.empty(), new StepResponse(100).last());
+    }
+
+    @Test
+    public void aCoastToRestSettlesWithinNoBandAtItsFirstSampleReadingZeroForGood() {
+        StepResponse coast = new StepResponse(0);
+        coast.add(0, 1200);
+        coast.add(1, 0);
+        coast.add(2, 20);
+        coast.add(3, 0);
+        coast.add(4, 0);
+
+        assertEquals(OptionalDouble.of(3), coast.settledWithin(0));
+    }
 }
