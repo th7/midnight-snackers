@@ -96,6 +96,20 @@ export class FieldScene {
     this.overlay = new THREE.Group();
     this.overlayPaints = new Map();
     this.scene.add(this.overlay);
+    this.unchanged = false;
+  }
+
+  changed() {
+    this.unchanged = false;
+  }
+
+  drawIfChanged(camera) {
+    const turned = this.controls.enabled && this.controls.update();
+    if (this.unchanged && !turned) {
+      return;
+    }
+    this.unchanged = true;
+    this.drawnFrom(camera);
   }
 
   load(model) {
@@ -163,6 +177,7 @@ export class FieldScene {
 
         this.scene.add(gltf.scene);
         this.field = gltf.scene;
+        this.changed();
         this.loaded = {
           model: file,
           parts: meshes,
@@ -209,6 +224,7 @@ export class FieldScene {
 
     this.robot = this.#robotOf(model.robotIn || 18);
     this.scene.add(this.robot);
+    this.changed();
   }
 
   showRobot(pose) {
@@ -218,12 +234,14 @@ export class FieldScene {
     this.robot.visible = true;
     this.robot.position.set(pose.x, pose.y, 0);
     this.robot.rotation.z = pose.heading;
+    this.changed();
   }
 
   showPieces(where) {
     if (!where) {
       return;
     }
+    this.changed();
     const spare = this.model.moved[0] || { colour: '#ffef3f', radius: 1.4 };
     while (this.movingBalls.length < where.length) {
       const ball = this.#ball(spare);
@@ -243,6 +261,7 @@ export class FieldScene {
   }
 
   showTilts(leaning) {
+    this.changed();
     for (const hive of this.hives) {
       const said = leaning && leaning[hive.alliance];
       this.#lean(hive, said === undefined || said === null ? hive.rest : said);
@@ -250,6 +269,7 @@ export class FieldScene {
   }
 
   showTrail(points) {
+    this.changed();
     if (this.trail) {
       this.scene.remove(this.trail);
       this.trail.geometry.dispose();
@@ -271,6 +291,7 @@ export class FieldScene {
   }
 
   showOverlay(ops) {
+    this.changed();
     for (const drawn of this.overlay.children.slice()) {
       this.overlay.remove(drawn);
       drawn.geometry.dispose();
@@ -299,6 +320,7 @@ export class FieldScene {
     this.camera.updateProjectionMatrix();
     this.camera.position.set(eye[0], eye[1], eye[2]);
     this.camera.lookAt(eye[0] + facing[0], eye[1] + facing[1], eye[2] + facing[2]);
+    this.changed();
   }
 
   get viewpoint() {
@@ -313,10 +335,12 @@ export class FieldScene {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.changed();
   }
 
   background(colour) {
     this.scene.background = new THREE.Color(colour);
+    this.changed();
   }
 
   // The CAD's own piece where there is one, and a sphere only where there is not -- a model with no

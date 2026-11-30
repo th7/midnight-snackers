@@ -107,6 +107,7 @@ export function theGoalTags(view, model, assets, onProblem) {
 
         pending++;
         const texture = loader.load(assets + image, () => {
+          view.changed();
           if (--pending === 0) {
             drawable();
           }
@@ -162,6 +163,7 @@ export function theGoalTags(view, model, assets, onProblem) {
       view.trail.visible = false;
     }
     view.overlay.visible = false;
+    view.changed();
   }
 
   makeTags(new THREE.TextureLoader());
@@ -202,6 +204,7 @@ export function theWebcamsView(view, tags) {
         forward.x * Math.cos(up), forward.y * Math.cos(up), Math.sin(up));
     camera.up.set(0, 0, 1);
     camera.lookAt(camera.position.clone().add(look));
+    view.changed();
   }
 
   view.background(0x000000);

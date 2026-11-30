@@ -1350,10 +1350,7 @@ __IMPORTMAP__
         + webcam.lens.width + '\u00d7' + webcam.lens.height + '. '
         + 'Play and scrub the run; the view follows the robot.';
     }
-    view.renderer.setAnimationLoop(() => {
-      if (view.controls.enabled) view.controls.update();
-      view.drawnFrom(webcam && webcam.camera);
-    });
+    view.renderer.setAnimationLoop(drawWhatChanged);
     render();
     if (asked.has('cost')) {
       whatAFrameCosts().catch(why => {
@@ -1361,6 +1358,10 @@ __IMPORTMAP__
         fieldMsg.textContent = fieldProblem;
       });
     }
+  }
+
+  function drawWhatChanged() {
+    solid.drawIfChanged(webcam && webcam.camera);
   }
 
   async function whatAFrameCosts() {
@@ -1378,10 +1379,8 @@ __IMPORTMAP__
       withoutShadows = await measure(solid.renderer, draw);
     } finally {
       shadowPass(true);
-      solid.renderer.setAnimationLoop(() => {
-        if (solid.controls.enabled) solid.controls.update();
-        solid.drawnFrom(webcam && webcam.camera);
-      });
+      solid.changed();
+      solid.renderer.setAnimationLoop(drawWhatChanged);
     }
 
     cost = {
@@ -1463,6 +1462,7 @@ __IMPORTMAP__
     get loaded() { return solid && solid.loaded; },
     get drawnTriangles() { return solid ? solid.renderer.info.render.triangles : 0; },
     get framesWhenReady() { return framesWhenReady; },
+    get framesDrawn() { return solid ? solid.renderer.info.render.frame : 0; },
     get scene() { return solid && solid.scene; },
     get robot() {
       const r = solid && solid.robot;

@@ -436,6 +436,93 @@ async function steppingThroughARunBuildsNoShaderAfterItsFirstDrawing(browser, ba
   }
 }
 
+const framesDrawnOver = (open, frames) => open.evaluate(async (many) => {
+  const before = window.replayPage.framesDrawn;
+  for (let i = 0; i < many; i++) {
+    await new Promise((r) => requestAnimationFrame(r));
+  }
+  return window.replayPage.framesDrawn - before;
+}, frames);
+
+async function framesDrawnFor(open, change) {
+  const before = await open.evaluate(() => window.replayPage.framesDrawn);
+  await change();
+  await twoFrames(open);
+  return (await open.evaluate(() => window.replayPage.framesDrawn)) - before;
+}
+
+async function theFieldIsDrawnWhenSomethingChangesAndOnlyThen(browser, base) {
+  const free = await opened(browser, `${base}/runs/1/`);
+  try {
+    await framesDrawnOver(free.open, 60);
+    const idle = await framesDrawnOver(free.open, 30);
+    check(idle === 0, `a view nobody touches drew ${idle} frames of 30 while nothing in it changed`);
+
+    const stepped = await framesDrawnFor(free.open, () => scrubTo(free.open, 1));
+    check(stepped > 0, 'stepping to another tick drew no frame, so the view still shows the last one');
+
+    const orbited = await framesDrawnFor(free.open, () => dragAcross(free.open, '#solid', -120, 40));
+    check(orbited > 0, 'orbiting the field drew no frame, so the view did not turn');
+
+    const themed = await framesDrawnFor(free.open, () => free.open.evaluate(() => {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }));
+    check(themed > 0, 'changing the theme drew no frame, so the field kept the old background');
+    check(faults(free.threw).length === 0, `a view drawn only when it changed threw: ${faults(free.threw).join('; ')}`);
+  } finally {
+    await free.open.close();
+  }
+
+  const game = await opened(browser, `${base}/game/runs/1/`);
+  try {
+    await framesDrawnOver(game.open, 60);
+    const turned = await framesDrawnFor(game.open, () => dragAcross(game.open, '#solid', -120, 40));
+    check(turned > 0, 'a driver turning their head drew no frame, so the view did not turn');
+    const box = await game.open.locator('#solid').boundingBox();
+    const back = await framesDrawnFor(
+        game.open, () => game.open.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2));
+    check(back > 0, 'a driver double-clicking to look back at the robot drew no frame');
+    const idle = await framesDrawnOver(game.open, 30);
+    check(idle === 0, `a game nobody touches drew ${idle} frames of 30 while nothing in it changed`);
+  } finally {
+    await game.open.close();
+  }
+}
+
+async function goalTagsThatArriveOnceTheViewIsStillAreDrawn(browser, base) {
+  const open = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+  const held = [];
+  let release = null;
+  const released = new Promise((go) => {
+    release = go;
+  });
+  await open.route('**/textures/*', async (route) => {
+    held.push(route.request().url());
+    await released;
+    await route.continue();
+  });
+  try {
+    await open.goto(`${base}/runs/1/`, { waitUntil: 'load', timeout: 60_000 });
+    await open.waitForFunction(() => window.replayPage && window.replayPage.settled, null, { timeout: 90_000 });
+    await open.waitForFunction(() => window.replayPage.tags.length === 4, null, { timeout: 30_000 });
+    await framesDrawnOver(open, 60);
+    const idle = await framesDrawnOver(open, 30);
+    const arriving = held.length;
+    const before = await open.evaluate(() => window.replayPage.framesDrawn);
+    release();
+    await open.waitForFunction((many) => window.performance.getEntriesByType('resource')
+        .filter((r) => /textures\//.test(r.name)).length >= many, arriving, { timeout: 30_000 });
+    await framesDrawnOver(open, 10);
+    const drawn = (await open.evaluate(() => window.replayPage.framesDrawn)) - before;
+    check(arriving > 0 && idle === 0,
+          `the tag artwork was held back from a view drawing ${idle} frames of 30, ${arriving} requests in`);
+    check(drawn > 0, 'the goal tags\' artwork arrived after the view had gone still and no frame drew it');
+  } finally {
+    release();
+    await open.close();
+  }
+}
+
 async function theResolutionIsChosenOnThePage(browser, base) {
   const { open } = await opened(browser, `${base}/runs/1/`);
   try {
@@ -871,6 +958,8 @@ async function main() {
     solid = await theLiveViewDrawsTheFieldModel(browser, base, run);
     await aRunStillAddingTicksIsFollowedInTheModel(browser, base, run.ticks);
     await steppingThroughARunBuildsNoShaderAfterItsFirstDrawing(browser, base, run.ticks);
+    await theFieldIsDrawnWhenSomethingChangesAndOnlyThen(browser, base);
+    await goalTagsThatArriveOnceTheViewIsStillAreDrawn(browser, base);
     await theResolutionIsChosenOnThePage(browser, base);
     await theCollidersAreTheFirstThingTheSameControlOffers(browser, base);
     await theCostIsMeasuredWhenTheBoxIsTicked(browser, base);
