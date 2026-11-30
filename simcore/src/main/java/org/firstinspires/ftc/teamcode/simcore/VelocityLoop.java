@@ -2,7 +2,7 @@ package org.firstinspires.ftc.teamcode.simcore;
 
 public final class VelocityLoop {
     public static final double P_POWER_PER_TICK_PER_SECOND = 4e-4;
-    public static final double I_POWER_PER_TICK = 4e-3;
+    public static final double I_POWER_PER_TICK = 1.6e-3;
 
     private final double integral;
 

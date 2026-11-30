@@ -86,7 +86,7 @@ public class FlywheelsTest {
         Flywheels flywheels =
                 Valid.value(RobotDescription.reginalds().with(slowerBack).flywheels());
 
-        assertEquals(0.00713, flywheels.motor(Flywheels.Side.FRONT).kAVoltSecondsSquaredPerTick(), 0);
+        assertEquals(0.00386, flywheels.motor(Flywheels.Side.FRONT).kAVoltSecondsSquaredPerTick(), 0);
         assertEquals(0.02, flywheels.motor(Flywheels.Side.BACK).kAVoltSecondsSquaredPerTick(), 0);
     }
 
@@ -105,26 +105,17 @@ public class FlywheelsTest {
 
     @Test
     public void aStalledWheelAtFullPowerSagsTheBatteryTheMost() {
-        assertEquals(
-                10.434782608695652,
-                saggingByTheRecording().volts(12, power(1), 0, Power.none(), 0),
-                DELTA);
+        assertEquals(10.434782608695652, saggingByTheRecording().volts(12, power(1), 0, Power.none(), 0), DELTA);
     }
 
     @Test
     public void wheelsTurningAtSpeedSagTheBatteryLessThanWheelsStillStalled() {
-        assertEquals(
-                11.846623255813954,
-                saggingByTheRecording().volts(12, power(0.5), 1200, power(0.5), 1200),
-                DELTA);
+        assertEquals(11.846623255813954, saggingByTheRecording().volts(12, power(0.5), 1200, power(0.5), 1200), DELTA);
     }
 
     @Test
     public void aWheelDrivenBackwardsWhileTurningBackwardsSagsTheBatteryAsOneDrivenForwards() {
-        assertEquals(
-                11.074017391304348,
-                saggingByTheRecording().volts(12, power(-1), -1200, Power.none(), 0),
-                DELTA);
+        assertEquals(11.074017391304348, saggingByTheRecording().volts(12, power(-1), -1200, Power.none(), 0), DELTA);
     }
 
     @Test

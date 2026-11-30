@@ -26,7 +26,7 @@ public class VelocityLoopTest {
     public void aMotorWhoseEncoderReadsNothingRunsAwayToFullPower() {
         VelocityLoop loop = VelocityLoop.idle();
         Power power = Power.none();
-        for (int i = 0; i < ONE_SECOND; i++) {
+        for (int i = 0; i < 2 * ONE_SECOND; i++) {
             VelocityLoop.Stepped stepped = loop.toward(300, Count.none(), STEP);
             loop = stepped.loop();
             power = stepped.power();
@@ -40,7 +40,7 @@ public class VelocityLoopTest {
         VelocityLoop loop = VelocityLoop.idle();
         Power power = Power.none();
         double counted = 0;
-        for (int i = 0; i < ONE_SECOND; i++) {
+        for (int i = 0; i < 2 * ONE_SECOND; i++) {
             VelocityLoop.Stepped stepped = loop.toward(-300, new Count(0, counted), STEP);
             loop = stepped.loop();
             power = stepped.power();

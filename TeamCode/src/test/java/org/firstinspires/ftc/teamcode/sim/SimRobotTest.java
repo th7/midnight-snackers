@@ -97,7 +97,7 @@ public class SimRobotTest {
         mountedWheels();
 
         sim.leftBack.setVelocity(300);
-        sim.step(1.0);
+        sim.step(2.0);
 
         assertEquals("leftBack's encoder port counts nothing", -1, sim.applied("leftBack"), 0);
     }

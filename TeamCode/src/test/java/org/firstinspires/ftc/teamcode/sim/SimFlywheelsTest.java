@@ -19,7 +19,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 public class SimFlywheelsTest {
-    private static final double RUN_SECONDS = 8;
+    private static final double RUN_SECONDS = 5;
     private static final double TICKS_PER_SECOND = 1200;
     private static final double RPM_AT_TARGET = 1200.0 / 28 * 60;
 
@@ -122,7 +122,10 @@ public class SimFlywheelsTest {
                 new SpinsTheFlywheels(DcMotorSimple.Direction.REVERSE, TICKS_PER_SECOND, TICKS_PER_SECOND);
         run(RobotDescription.reginalds(), opMode);
 
-        double spinningUp = opMode.volts.subList(0, 25).stream().mapToDouble(Double::doubleValue).min().orElseThrow();
+        double spinningUp = opMode.volts.subList(0, 25).stream()
+                .mapToDouble(Double::doubleValue)
+                .min()
+                .orElseThrow();
         double atSpeed = opMode.volts.get(opMode.volts.size() - 1);
         assertTrue("sagged below 11 V while spinning up: " + spinningUp, spinningUp < 11);
         assertTrue("above 11.5 V at speed: " + atSpeed, atSpeed > 11.5);

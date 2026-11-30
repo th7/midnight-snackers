@@ -1339,8 +1339,11 @@ once in the core. The direction the code set is turned into the SDK's operationa
 direction (a motor type declared counterclockwise flips it). Without the encoder
 the written power reaches the motor; using the encoder, the power or velocity
 written is a target the hub's velocity loop closes on whatever that port's
-encoder port reads. A port reading its own motor settles at the target; one
-reading a dead wheel or nothing runs away toward full power, as on the robot.
+encoder port reads, a PI loop whose gains (P 4e-4 power per tick/s, I 1.6e-3 power
+per tick) are fitted to the same recording, since the firmware's own scaling of
+the `p=10 i=3` it declares is not published. A port reading its own motor settles
+at the target; one reading a dead wheel or nothing runs away toward full power, as
+on the robot.
 
 **Directions** — Which way positive power turns each mechanism's pieces, with the
 SDK's motor direction left forward: each **drivebase** motor's wheel, `left_front`
@@ -1573,7 +1576,8 @@ its localizer believes it is comes from the robot code. Each drive
 motor's kS, kV and kA are within a tenth of the tuned values, each its
 own way, so the robot drifts under equal power. The **battery** starts
 anywhere from flat (12.0 V) to fresh (13.8 V), sags in proportion to the
-drive power commanded and drains as the run goes on; the sensor reads it
+drive power commanded, sags further as the **flywheels** draw current (that
+sag is the robot's, not drawn by the seed) and drains as the run goes on; the sensor reads it
 exactly and the motors get what it reads. The floor gives only so much
 **traction** (0.3 to 0.6 g): a wheel that asks for more, driving or
 braking, slips. A robot **set down** at a start pose lands near it, as a
@@ -1941,11 +1945,19 @@ among parts that squeeze nothing. Classes: `Compliance`, `CompliantContact`, `Su
 **Flywheel** — One of the **launcher**'s two wheels, the front and the back, each a
 bare REV HD Hex (`flywheelFront`, `flywheelBack`) turning its wheel directly. Each
 motor comes up to speed on its own true feedforward from the **robot description**
-(as built kS 0.5647 V from the HD Hex's stall current, kV 0.004084 V per tick/s
-from its 6,000 rpm free, and kA 0.00713 V per tick/s² from the Launch Sim's wheel
-inertia, 0.95 lb·in²), so a wheel asked for 1200 ticks/s takes most of a second
-to reach it; with no power it coasts on its friction alone when floating, and
-brakes on its back-EMF too otherwise. Its encoder counts the description's ticks a
+(as built kV 0.004084 V per tick/s, the HD Hex's back-EMF from its 6,000 rpm
+free, with kS 2.69 V and kA 0.00386 V per tick/s² fitted to Reginald's front
+wheel stepped alone from rest to 1200 ticks/s on the hub's own loop; its back
+wheel was not connected, so both wheels are given the front's), so a wheel asked
+for 1200 ticks/s on a hub's loop passes it at about a second, overshoots to about
+1,400 near 1.6 s, and is back within a few hundredths by about 4 s, as Reginald's
+did; with no power it coasts on its friction alone when floating, and brakes on its
+back-EMF too otherwise. A wheel drawing current sags the battery: by the **flywheel
+sag** (0.15 as built) for each volt its motor is driven past its back-EMF, weighted
+by how much of the time it is driven, so a stalled wheel at full power sags it most and
+one turning at speed little. `FlywheelRecordingTest` holds each wheel, driven alone
+from the recording's battery, within three of the hub's velocity steps of both
+recordings from when the real motor first drew current. Its encoder counts the description's ticks a
 turn (28) and reports as the **hub** does. The motors' bodies point left: the front
 wheel launches turning clockwise seen from its motor's shaft, the back
 counterclockwise, so with the **directions** as built the code sets the front

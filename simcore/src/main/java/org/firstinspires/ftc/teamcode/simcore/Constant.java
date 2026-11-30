@@ -208,7 +208,7 @@ public enum Constant {
             "Front flywheel kS",
             "V",
             "The voltage the front flywheel's motor spends overcoming friction before its wheel turns at all.",
-            0.5647,
+            2.69,
             0,
             6),
     FLYWHEEL_FRONT_KV_VOLT_SECONDS_PER_TICK(
@@ -226,7 +226,7 @@ public enum Constant {
             "V per tick/s^2",
             "The voltage the front flywheel's motor spends on each tick a second its wheel gains every"
                     + " second: a heavier wheel takes longer to come up to speed.",
-            0.00713,
+            0.00386,
             0.0001,
             0.1),
     FLYWHEEL_BACK_KS_VOLTS(
@@ -234,7 +234,7 @@ public enum Constant {
             "Back flywheel kS",
             "V",
             "The voltage the back flywheel's motor spends overcoming friction before its wheel turns at all.",
-            0.5647,
+            2.69,
             0,
             6),
     FLYWHEEL_BACK_KV_VOLT_SECONDS_PER_TICK(
@@ -252,7 +252,7 @@ public enum Constant {
             "V per tick/s^2",
             "The voltage the back flywheel's motor spends on each tick a second its wheel gains every"
                     + " second: a heavier wheel takes longer to come up to speed.",
-            0.00713,
+            0.00386,
             0.0001,
             0.1),
     FLYWHEEL_TICKS_PER_TURN(
