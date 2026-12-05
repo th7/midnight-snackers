@@ -12,7 +12,6 @@ public final class RigFile {
     public static final int FORMAT = 1;
     public static final String KIND = "kind";
     public static final String NAME = "name";
-    public static final String ARM = "arm";
     public static final String MOTOR = "motor";
     public static final String MOTOR_NAME = "motor_name";
     public static final String DIRECTION = "direction";
@@ -20,10 +19,6 @@ public final class RigFile {
     public record Entry(Map<String, String> texts, Map<String, Double> numbers) {}
 
     private RigFile() {}
-
-    public static List<String> kinds() {
-        return List.of(ARM);
-    }
 
     public static List<String> armTexts() {
         return List.of(KIND, NAME, MOTOR, MOTOR_NAME, DIRECTION);
@@ -60,7 +55,7 @@ public final class RigFile {
     private static Entry armEntry(Rig.ArmMechanism mechanism) {
         Arm arm = mechanism.arm();
         Map<String, String> texts = new LinkedHashMap<>();
-        texts.put(KIND, ARM);
+        texts.put(KIND, MechanismKind.ARM.asked());
         texts.put(NAME, mechanism.name().name());
         texts.put(MOTOR, arm.motor().label());
         texts.put(MOTOR_NAME, arm.motorName().name());
@@ -77,13 +72,14 @@ public final class RigFile {
         if (kind == null) {
             return Checked.rejected("mechanism " + number + ": a mechanism has a " + KIND);
         }
-        if (!kinds().contains(kind)) {
-            return Checked.rejected("mechanism " + number + ": a mechanism's kind is " + String.join(", ", kinds())
-                    + ", not '" + kind + "'");
-        }
         String name = entry.texts().get(NAME);
         String which = "mechanism " + number + (name == null ? "" : " (" + name + ")") + ": ";
-        return arm(entry).fold(Checked::ok, rule -> Checked.rejected(which + rule));
+        return MechanismKind.named(kind)
+                .fold(
+                        known -> switch (known) {
+                            case ARM -> arm(entry).fold(Checked::ok, rule -> Checked.rejected(which + rule));
+                        },
+                        rule -> Checked.rejected("mechanism " + number + ": " + rule));
     }
 
     private static Checked<Rig.Mechanism> arm(Entry entry) {

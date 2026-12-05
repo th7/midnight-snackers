@@ -1,8 +1,11 @@
 package org.firstinspires.ftc.teamcode.sim;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -64,5 +67,23 @@ public final class InMemoryStore implements Store {
     @Override
     public void ownerOnlyDirectory(Path directory) {
         directories.add(key(directory));
+    }
+
+    @Override
+    public List<String> filesIn(Path directory) {
+        Path at = key(directory);
+        List<String> names = new ArrayList<>();
+        for (Path file : files.keySet()) {
+            if (at.equals(file.getParent())) {
+                names.add(file.getFileName().toString());
+            }
+        }
+        Collections.sort(names);
+        return names;
+    }
+
+    @Override
+    public void delete(Path file) {
+        files.remove(key(file));
     }
 }

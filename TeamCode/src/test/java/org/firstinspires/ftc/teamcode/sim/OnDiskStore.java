@@ -1,12 +1,16 @@
 package org.firstinspires.ftc.teamcode.sim;
 
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 
 public final class OnDiskStore implements Store {
@@ -64,6 +68,34 @@ public final class OnDiskStore implements Store {
             }
         } catch (IOException e) {
             throw new Failed("could not make the directory " + directory + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public List<String> filesIn(Path directory) {
+        if (!Files.isDirectory(directory)) {
+            return List.of();
+        }
+        List<String> names = new ArrayList<>();
+        try (DirectoryStream<Path> listed = Files.newDirectoryStream(directory)) {
+            for (Path one : listed) {
+                if (Files.isRegularFile(one)) {
+                    names.add(one.getFileName().toString());
+                }
+            }
+        } catch (IOException e) {
+            throw new Failed("could not list " + directory + ": " + e.getMessage(), e);
+        }
+        Collections.sort(names);
+        return names;
+    }
+
+    @Override
+    public void delete(Path file) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            throw new Failed("could not delete " + file + ": " + e.getMessage(), e);
         }
     }
 

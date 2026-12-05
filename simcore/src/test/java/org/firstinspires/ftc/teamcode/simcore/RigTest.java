@@ -83,4 +83,26 @@ public class RigTest {
                         + "x".repeat(65) + "'",
                 rejection(RigName.of("x".repeat(65))));
     }
+
+    @Test
+    public void anArmAddedToARigIsTheDefaultArmNamedArmOrTheFirstNumberAfterItThatIsFree() {
+        Rig empty = Valid.value(Rig.of(List.of()));
+
+        Rig one = Valid.value(empty.adding(MechanismKind.ARM));
+        assertEquals(List.of(anArm("arm", "arm")), one.mechanisms());
+        Rig two = Valid.value(one.adding(MechanismKind.ARM));
+        assertEquals(List.of(anArm("arm", "arm"), anArm("arm2", "arm2")), two.mechanisms());
+        Rig taken = Valid.value(Rig.of(List.of(anArm("shoulder", "arm2"), anArm("arm", "elbow"))));
+        assertEquals(
+                anArm("arm3", "arm3"),
+                Valid.value(taken.adding(MechanismKind.ARM)).mechanisms().get(2));
+    }
+
+    @Test
+    public void eachKindIsNamedAsTheFileAndTheRigTabNameIt() {
+        assertEquals("arm", MechanismKind.ARM.asked());
+        assertEquals("Arm", MechanismKind.ARM.label());
+        assertEquals(MechanismKind.ARM, Valid.value(MechanismKind.named("arm")));
+        assertEquals("a mechanism's kind is arm, not 'trebuchet'", rejection(MechanismKind.named("trebuchet")));
+    }
 }

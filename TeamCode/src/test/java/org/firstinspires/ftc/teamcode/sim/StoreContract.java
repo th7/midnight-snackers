@@ -90,5 +90,29 @@ public abstract class StoreContract {
                 new String(store().readIfThere(file).orElseThrow(), StandardCharsets.UTF_8));
     }
 
+    @Test
+    public void theFilesInADirectoryAreListedByNameInOrderAndADirectoryNobodyMadeHoldsNone() throws IOException {
+        Path directory = somewhere().resolve("rigs");
+        assertEquals(java.util.List.of(), store().filesIn(directory));
+
+        store().writeWhole(directory.resolve("b.json"), bytes("b"));
+        store().writeWhole(directory.resolve("a.json"), bytes("a"));
+        store().writeWhole(directory.resolve("deeper").resolve("c.json"), bytes("c"));
+
+        assertEquals(java.util.List.of("a.json", "b.json"), store().filesIn(directory));
+    }
+
+    @Test
+    public void aDeletedFileIsGoneAndDeletingOneThatIsNotThereIsNoFailure() throws IOException {
+        Path file = somewhere().resolve("gone.json");
+        store().writeWhole(file, bytes("here"));
+
+        store().delete(file);
+        store().delete(file);
+
+        assertFalse(store().isFile(file));
+        assertTrue(store().readIfThere(file).isEmpty());
+    }
+
     protected abstract Path unreadable() throws IOException;
 }

@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.sim;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 public interface Store {
@@ -18,4 +19,8 @@ public interface Store {
     boolean isFile(Path file);
 
     void ownerOnlyDirectory(Path directory);
+
+    List<String> filesIn(Path directory);
+
+    void delete(Path file);
 }

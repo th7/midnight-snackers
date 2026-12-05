@@ -63,6 +63,37 @@ public final class Rig {
         return devices;
     }
 
+    public Checked<Rig> adding(MechanismKind kind) {
+        Set<String> taken = new HashSet<>();
+        for (Mechanism mechanism : mechanisms) {
+            taken.add(mechanism.name().name());
+        }
+        for (Device device : devices()) {
+            taken.add(device.name().name());
+        }
+        String name = kind.asked();
+        int number = 1;
+        while (taken.contains(name) && number <= taken.size()) {
+            number++;
+            name = kind.asked() + number;
+        }
+        String free = name;
+        Checked<Mechanism> added =
+                switch (kind) {
+                    case ARM ->
+                        MechanismName.of(free)
+                                .then(mechanismName -> DeviceName.of(free)
+                                        .then(motorName -> Arm.of(
+                                                RevMotor.HD_HEX, new HashMap<>(), motorName, ArmDirection.RAISES))
+                                        .map(arm -> new ArmMechanism(mechanismName, arm)));
+                };
+        return added.then(mechanism -> {
+            List<Mechanism> more = new ArrayList<>(mechanisms);
+            more.add(mechanism);
+            return Rig.of(more);
+        });
+    }
+
     @Override
     public boolean equals(Object other) {
         return other instanceof Rig that && mechanisms.equals(that.mechanisms);

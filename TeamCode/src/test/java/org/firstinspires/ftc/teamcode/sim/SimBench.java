@@ -462,6 +462,7 @@ public final class SimBench {
     private final SimLaunches launches;
     private final SimFeeds feeds;
     private final SimOverrides overrides;
+    private final SimRigs rigs;
     private final List<Run> runs = new ArrayList<>();
     private SimBuild.Result lastCheck;
 
@@ -480,7 +481,18 @@ public final class SimBench {
             Waits waits,
             Child children,
             RobotDescription defaults) {
-        this(sourcesOf(fixedCatalog, project, outputDir), outputDir, waits, children, new SystemClock(), defaults);
+        this(
+                sourcesOf(fixedCatalog, project, outputDir),
+                outputDir,
+                waits,
+                children,
+                new SystemClock(),
+                defaults,
+                project == null ? outputDir.resolve(SimRigs.DIRECTORY) : rigsIn(project));
+    }
+
+    static Path rigsIn(Path checkout) {
+        return checkout.resolve("TeamCode").resolve(SimRigs.DIRECTORY);
     }
 
     private static SimSources sourcesOf(SimCatalog fixedCatalog, Path project, Path outputDir) {
@@ -502,6 +514,17 @@ public final class SimBench {
 
     public SimBench(
             SimSources sources, Path outputDir, Waits waits, Child children, Clock clock, RobotDescription defaults) {
+        this(sources, outputDir, waits, children, clock, defaults, outputDir.resolve(SimRigs.DIRECTORY));
+    }
+
+    public SimBench(
+            SimSources sources,
+            Path outputDir,
+            Waits waits,
+            Child children,
+            Clock clock,
+            RobotDescription defaults,
+            Path rigs) {
         this.sources = sources;
         this.outputDir = outputDir;
         this.waits = waits;
@@ -511,6 +534,7 @@ public final class SimBench {
         this.launches = new SimLaunches(outputDir.resolve(SimLaunches.REMEMBERED_FILE), new OnDiskStore(), clock);
         this.feeds = new SimFeeds(outputDir.resolve(SimFeeds.REMEMBERED_FILE), new OnDiskStore(), clock);
         this.overrides = new SimOverrides(outputDir.resolve(SimOverrides.FILE), new OnDiskStore(), defaults);
+        this.rigs = new SimRigs(rigs, new OnDiskStore());
     }
 
     public SimCatalog catalog() {
@@ -598,6 +622,18 @@ public final class SimBench {
                                 run(request.query("opmode"), request.query("mode"), request.query("begin"), startedBy))
                 .route("GET", "/robot", (request, params) -> overrides.listing())
                 .route("PUT", "/robot", (request, params) -> overrides.save(request.body))
+                .route("GET", "/rigs", (request, params) -> rigs.listing())
+                .route("POST", "/rigs", (request, params) -> rigs.create(request.query("name")))
+                .route("PUT", "/rigs/{name}", (request, params) -> rigs.save(params.get("name"), request.body))
+                .route("DELETE", "/rigs/{name}", (request, params) -> rigs.delete(params.get("name")))
+                .route(
+                        "POST",
+                        "/rigs/{name}/rename",
+                        (request, params) -> rigs.rename(params.get("name"), request.query("to")))
+                .route(
+                        "POST",
+                        "/rigs/{name}/mechanisms",
+                        (request, params) -> rigs.add(params.get("name"), request.query("kind")))
                 .route("GET", "/launch/settings", (request, params) -> launches.settings(overrides.description()))
                 .route(
                         "POST",
