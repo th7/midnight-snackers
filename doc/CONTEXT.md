@@ -2185,3 +2185,18 @@ have been, so a feed's number is never used again.
 (the view, with the feed to show in its fragment, `#7`), `GET /sim/feeds/<id>/feed`
 and `GET /sim/feeds/<id>/frames/<chunk>`. Classes: `Feed`, `FeedRun`, `FeedSetting`,
 `FeedSettings`, in the **core**; `SimFeeds`.
+
+## The rig
+
+**Rig** — A set of simulated **mechanisms** that robot code runs against, apart
+from any robot, the field and the game: no Reginald, no pollen, no walls. Not the
+**bench**, which is what runs it.
+
+**Mechanism** — In a **rig**, one simulated thing the robot code drives or reads,
+built from a **mechanism kind**, with its own devices and physics, and coupled to
+no other mechanism. Reginald's pieces that the **directions** name are its own,
+not a rig's.
+
+**Mechanism kind** — What a rig's mechanism is built from: a mecanum or tank
+drivetrain, an arm, a lift, a roller, a positional servo or a continuous servo,
+each with the sensors it may carry.
