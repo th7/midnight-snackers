@@ -1,0 +1,329 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chrome, sim, TYPES, WHILE_A_VIEW_DRAWS } from './bench.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+const ANSWERED = JSON.parse(fs.readFileSync(path.join(here, 'rig-answers.json'), 'utf8'));
+const MISNAMED = '-arm';
+const NAMED = 'arm-test';
+const RENAMED = 'wrist';
+const GEARED_40 = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":40,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30}]}';
+const GEARED_0 = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":0,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30}]}';
+const EMPTIED = '{"mechanisms":[]}';
+const WIDE = { width: 1280, height: 900 };
+const PHONE = { width: 390, height: 844 };
+
+const OTHER_ANSWERS = {
+  '/sim/catalog': [],
+  '/sim/status': { running: false, runs: [] },
+  '/sim/launches': { launches: [] },
+  '/sim/feeds': { feeds: [] }
+};
+
+const wrong = [];
+function check(ok, saying) {
+  if (!ok) {
+    wrong.push(saying);
+  }
+}
+
+const sent = [];
+const asked = [];
+let current = ANSWERED.listing;
+
+function json(response, answer, status = 200) {
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  response.end(JSON.stringify(answer));
+}
+
+function canonical(text) {
+  const sorted = (value) => value === null || typeof value !== 'object' || Array.isArray(value)
+    ? (Array.isArray(value) ? value.map(sorted) : value)
+    : Object.keys(value).sort().reduce((into, key) => ({ ...into, [key]: sorted(value[key]) }), {});
+  try {
+    return JSON.stringify(sorted(JSON.parse(text)));
+  } catch (e) {
+    return text;
+  }
+}
+
+const ROUTES = {
+  [`POST /sim/rigs?name=${MISNAMED}`]: ['misnamed', 400],
+  [`POST /sim/rigs?name=${NAMED}`]: ['created', 200],
+  [`POST /sim/rigs/${NAMED}/mechanisms?kind=arm`]: ['added', 200],
+  [`PUT /sim/rigs/${NAMED} ${canonical(GEARED_40)}`]: ['geared', 200],
+  [`PUT /sim/rigs/${NAMED} ${canonical(GEARED_0)}`]: ['refused', 400],
+  [`PUT /sim/rigs/${NAMED} ${canonical(EMPTIED)}`]: ['emptied', 200],
+  [`POST /sim/rigs/${NAMED}/rename?to=${RENAMED}`]: ['renamed', 200],
+  [`DELETE /sim/rigs/${RENAMED}`]: ['deleted', 200]
+};
+
+function servedTheRigTab(request, response, path_, query) {
+  if (request.method === 'GET' && path_ === '/sim/rigs') {
+    json(response, current);
+    return true;
+  }
+  if (!path_.startsWith('/sim/rigs')) {
+    return false;
+  }
+  let body = '';
+  request.on('data', (chunk) => { body += chunk; });
+  request.on('end', () => {
+    const asking = `${request.method} ${path_}${query ? '?' + query : ''}${body ? ' ' + canonical(body) : ''}`;
+    sent.push(asking);
+    const route = ROUTES[asking];
+    if (!route) {
+      response.writeHead(500).end('this check has no answer for ' + asking);
+      return;
+    }
+    const [answer, status] = route;
+    if (status === 200) {
+      current = ANSWERED[answer];
+    }
+    json(response, ANSWERED[answer], status);
+  });
+  return true;
+}
+
+function serve() {
+  const server = http.createServer((request, response) => {
+    const [rawPath, rawQuery] = request.url.split('?');
+    const path_ = decodeURIComponent(rawPath);
+    const query = rawQuery ? decodeURIComponent(rawQuery) : '';
+    asked.push(path_);
+    if (servedTheRigTab(request, response, path_, query)) {
+      return;
+    }
+    if (request.method === 'GET' && Object.prototype.hasOwnProperty.call(OTHER_ANSWERS, path_)) {
+      json(response, OTHER_ANSWERS[path_]);
+      return;
+    }
+    if (path_ !== '/') {
+      response.writeHead(404).end('no route: ' + path_);
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': TYPES['.html'] });
+    response.end(fs.readFileSync(path.join(sim, 'dashboard.html')));
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+async function untilTrue(page, fn, arg, timeout = 15_000) {
+  try {
+    await page.waitForFunction(fn, arg, { timeout });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function opened(browser, base, viewport = WIDE) {
+  const page = await browser.newPage({ viewport });
+  const threw = [];
+  page.on('pageerror', (e) => threw.push(String((e && e.message) || e)));
+  await page.goto(base + '/#rig', { waitUntil: 'load', timeout: 60_000 });
+  check(await untilTrue(page, () => window.simulatorPage && window.simulatorPage.started),
+        'the page never said it had started');
+  check(await untilTrue(page, () => document.querySelector('#rig-none').hidden === false
+                                  || document.querySelectorAll('#rig-list li').length > 0),
+        'the Rig tab never listed its rigs');
+  return { page, threw };
+}
+
+const lastSent = () => sent[sent.length - 1];
+const message = (page) => page.locator('#rig-message').textContent();
+const valueField = (page, key) => page.locator(`#rig-value-0-${key}`);
+const ruleOf = (page, key) => page.locator(`#rig-value-0-${key}-rule`);
+
+async function theTabComesAfterRobotAndSaysThereIsNoRigYet(page) {
+  const tabs = await page.locator('nav [data-tab]').evaluateAll((all) => all.map((tab) => tab.dataset.tab));
+  check(tabs.slice(0, 3).join(',') === 'robot,rig,simulate', `the tabs begin ${tabs.slice(0, 3).join(', ')}`);
+  check(await page.locator('#rig').isVisible(), 'opening #rig does not show the Rig tab');
+  check(await page.locator('#rig-none').isVisible(), 'with no rig the tab does not say there is none');
+  check(await page.locator('#rig-bar').isHidden(), 'with no rig the tab offers to rename or delete one');
+}
+
+async function aNameAFileCannotHaveIsRefusedBesideIt(page) {
+  await page.locator('#rig-create-name').fill(MISNAMED);
+  await page.locator('#rig-create button[type="submit"]').click(WHILE_A_VIEW_DRAWS);
+  check(await untilTrue(page, () => !document.getElementById('rig-create-rule').hidden),
+        'a rig named -arm shows no rule');
+  const rule = await page.locator('#rig-create-rule').textContent();
+  check(rule === ANSWERED.misnamed.rule, `beside the new rig's name it says "${rule}"`);
+  check(lastSent() === `POST /sim/rigs?name=${MISNAMED}`, `creating -arm sent ${lastSent()}`);
+  check(await page.locator('#rig-list li').count() === 0, 'a refused rig is listed');
+}
+
+async function aCreatedRigIsListedAndChosen(page) {
+  await page.locator('#rig-create-name').fill(NAMED);
+  await page.locator('#rig-create-name').press('Enter');
+  check(await untilTrue(page, (name) => document.getElementById('rig-title').textContent === name, NAMED),
+        `creating ${NAMED} does not choose it`);
+  check(lastSent() === `POST /sim/rigs?name=${NAMED}`, `creating ${NAMED} sent ${lastSent()}`);
+  check(await page.locator('#rig-create-rule').isHidden(), 'the rule for -arm stays once arm-test is created');
+  const listed = await page.locator('#rig-list [data-rig]').evaluateAll((all) => all.map((one) => one.dataset.rig));
+  check(listed.join(',') === NAMED, `the rigs listed are ${listed.join(', ')}`);
+  check(await page.locator('#rig-add [data-kind="arm"]').isVisible(), 'a new rig offers no arm to add');
+  check((await message(page)).includes(NAMED + '.json'), `creating says "${await message(page)}"`);
+}
+
+async function anAddedArmSetsOutEveryValueWithItsLabelUnitAndRange(page) {
+  await page.locator('#rig-add [data-kind="arm"]').click(WHILE_A_VIEW_DRAWS);
+  check(await untilTrue(page, () => document.querySelectorAll('#rig-mechanisms details').length === 1),
+        'adding an arm sets out no arm');
+  check(lastSent() === `POST /sim/rigs/${NAMED}/mechanisms?kind=arm`, `adding an arm sent ${lastSent()}`);
+  const arm = ANSWERED.listing.kinds.find((kind) => kind.kind === 'arm');
+  for (const value of arm.values) {
+    const row = page.locator(`#rig [data-mechanism="0"][data-value="${value.name}"]`);
+    const label = await row.locator('.setting-label').textContent();
+    const unit = await row.locator('.unit').textContent();
+    const says = await row.locator('.says').textContent();
+    check(label === value.label, `${value.name} is labeled "${label}", not "${value.label}"`);
+    check(unit === value.unit, `${value.name}'s unit is "${unit}", not "${value.unit}"`);
+    check(says.startsWith(value.says) && says.includes(`From ${value.least} to ${value.most} ${value.unit}.`),
+          `${value.name} says "${says}", not its sentence and its range`);
+  }
+  const gear = await valueField(page, 'gear_ratio').inputValue();
+  check(Number(gear) === 60, `the arm's gear ratio shows ${gear}, not 60`);
+  const motor = await valueField(page, 'motor').inputValue();
+  check(motor === 'REV HD Hex (bare)', `the arm's motor is ${motor}, not the HD Hex`);
+  const motors = await valueField(page, 'motor').locator('option').allTextContents();
+  check(motors.join('|') === arm.motors.join('|'), `the motors offered are ${motors.join(', ')}`);
+  const configured = await valueField(page, 'motor_name').inputValue();
+  check(configured === 'arm', `the arm's motor is configured as ${configured}, not arm`);
+  const ways = await valueField(page, 'direction').locator('option').allTextContents();
+  check(ways.join('|') === arm.directions.map((way) => way.says).join('|'),
+        `the directions offered are ${JSON.stringify(ways)}`);
+}
+
+async function aChangedValueSavesTheWholeRig(page) {
+  await valueField(page, 'gear_ratio').fill('40');
+  await valueField(page, 'gear_ratio').press('Tab');
+  check(await untilTrue(page, () => document.getElementById('rig-message').textContent.indexOf('Saved') === 0),
+        `gearing the arm at 40:1 says "${await message(page)}"`);
+  check(lastSent() === `PUT /sim/rigs/${NAMED} ${canonical(GEARED_40)}`, `gearing the arm at 40:1 sent ${lastSent()}`);
+  check(await page.locator('#rig [data-value="gear_ratio"] button.reset:not(.unneeded)').count() === 0,
+        'a saved gear ratio still offers to put it back');
+}
+
+async function anOutOfRangeValueIsRefusedBesideItAndNothingSaved(page) {
+  await valueField(page, 'gear_ratio').fill('0');
+  await valueField(page, 'gear_ratio').press('Tab');
+  check(await untilTrue(page, () => !document.getElementById('rig-value-0-gear_ratio-rule').hidden),
+        'a gear ratio of 0 shows no rule');
+  check(lastSent() === `PUT /sim/rigs/${NAMED} ${canonical(GEARED_0)}`, `gearing the arm at 0:1 sent ${lastSent()}`);
+  const rule = await ruleOf(page, 'gear_ratio').textContent();
+  check(rule === ANSWERED.refused.rule, `beside the gear ratio it says "${rule}"`);
+  const said = await message(page);
+  check(said.includes('Nothing was saved') && said.includes(ANSWERED.refused.rule),
+        `the tab says "${said}", not that nothing was saved and why`);
+  check(current === ANSWERED.geared, 'a refused rig was taken as saved');
+  await page.locator('#rig [data-value="gear_ratio"] button.reset').click(WHILE_A_VIEW_DRAWS);
+  check(await untilTrue(page, () => document.getElementById('rig-value-0-gear_ratio-rule').hidden),
+        'the rule stays once the gear ratio is put back');
+  const gear = await valueField(page, 'gear_ratio').inputValue();
+  check(Number(gear) === 40, `putting the gear ratio back shows ${gear}, not the 40 saved`);
+  check(lastSent() === `PUT /sim/rigs/${NAMED} ${canonical(GEARED_40)}`, `putting it back sent ${lastSent()}`);
+}
+
+async function aRemovedArmIsGoneFromTheFile(page) {
+  await page.locator('#rig-mechanisms summary .remove').click(WHILE_A_VIEW_DRAWS);
+  check(await untilTrue(page, () => document.querySelectorAll('#rig-mechanisms details').length === 0),
+        'removing the arm leaves it set out');
+  check(lastSent() === `PUT /sim/rigs/${NAMED} ${canonical(EMPTIED)}`, `removing the arm sent ${lastSent()}`);
+}
+
+async function aRigIsRenamedAndDeletedOnlyOnceAsked(page) {
+  await page.locator('#rig-rename-name').fill(RENAMED);
+  await page.locator('#rig-rename').click(WHILE_A_VIEW_DRAWS);
+  check(await untilTrue(page, (name) => document.getElementById('rig-title').textContent === name, RENAMED),
+        `renaming to ${RENAMED} does not show it`);
+  check(lastSent() === `POST /sim/rigs/${NAMED}/rename?to=${RENAMED}`, `renaming sent ${lastSent()}`);
+  const from = sent.length;
+  await page.locator('#rig-delete').click(WHILE_A_VIEW_DRAWS);
+  check(await page.locator('#rig-delete-ask').isVisible(), 'Delete does not ask first');
+  await page.locator('#rig-delete-no').click(WHILE_A_VIEW_DRAWS);
+  check(sent.length === from, `keeping the rig sent ${sent.slice(from).join(' ')}`);
+  await page.locator('#rig-delete').click(WHILE_A_VIEW_DRAWS);
+  await page.locator('#rig-delete-yes').click(WHILE_A_VIEW_DRAWS);
+  check(await untilTrue(page, () => !document.getElementById('rig-none').hidden),
+        'deleting the only rig does not say there is none');
+  check(lastSent() === `DELETE /sim/rigs/${RENAMED}`, `deleting sent ${lastSent()}`);
+}
+
+async function aRigTheBenchCannotReadIsListedSayingWhy(browser, base) {
+  current = ANSWERED.unreadable;
+  const { page, threw } = await opened(browser, base);
+  const refused = ANSWERED.unreadable.rigs[0];
+  check(await untilTrue(page, () => !document.getElementById('rig-refused').hidden),
+        'a rig in a newer format shows no refusal');
+  const said = await page.locator('#rig-refused').textContent();
+  check(said.includes(refused.refused), `a rig in a newer format says "${said}", not "${refused.refused}"`);
+  check(await page.locator('#rig-add').isHidden(), 'a rig that cannot be read offers to add to it');
+  check(await page.locator('#rig-delete').isVisible(), 'a rig that cannot be read cannot be deleted');
+  check(threw.length === 0, `the page threw on an unreadable rig: ${threw.join('; ')}`);
+  await page.close();
+}
+
+async function itFitsAPhone(browser, base) {
+  current = ANSWERED.geared;
+  const { page } = await opened(browser, base, PHONE);
+  check(await untilTrue(page, () => document.querySelectorAll('#rig-mechanisms details').length === 1),
+        'on a phone the arm is not set out');
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(wide <= 0, `on a phone the page scrolls ${wide}px sideways`);
+  await page.close();
+}
+
+async function main() {
+  const server = await serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let browser = null;
+  const threw = [];
+  try {
+    browser = await chrome();
+    const { page, threw: thrown } = await opened(browser, base);
+    await theTabComesAfterRobotAndSaysThereIsNoRigYet(page);
+    await aNameAFileCannotHaveIsRefusedBesideIt(page);
+    await aCreatedRigIsListedAndChosen(page);
+    await anAddedArmSetsOutEveryValueWithItsLabelUnitAndRange(page);
+    await aChangedValueSavesTheWholeRig(page);
+    await anOutOfRangeValueIsRefusedBesideItAndNothingSaved(page);
+    await aRemovedArmIsGoneFromTheFile(page);
+    await aRigIsRenamedAndDeletedOnlyOnceAsked(page);
+    const broke = await page.evaluate(() => window.simulatorPage.broke);
+    check(broke.length === 0, `the dashboard broke: ${JSON.stringify(broke)}`);
+    threw.push(...thrown);
+    await page.close();
+    await aRigTheBenchCannotReadIsListedSayingWhy(browser, base);
+    await itFitsAPhone(browser, base);
+  } catch (stuck) {
+    wrong.push(String((stuck && stuck.message) || stuck));
+  } finally {
+    if (browser) {
+      await browser.close();
+    }
+    server.close();
+  }
+  check(threw.length === 0, `the page threw: ${threw.join('; ')}`);
+  const elsewhere = [...new Set(asked.filter((one) => one !== '/' && one !== '/favicon.ico'
+      && !one.startsWith('/sim/')))];
+  check(elsewhere.length === 0, `the page asked for ${elsewhere.join(', ')}, which the simulator does not serve`);
+
+  if (wrong.length) {
+    console.error('the Rig tab did not keep the rigs as it should:');
+    for (const saying of wrong) {
+      console.error('  ' + saying);
+    }
+    process.exit(1);
+  }
+  console.log('the Rig tab comes after Robot, refuses a rig named as no file can be saying why, creates arm-test,'
+      + ' adds an arm setting out its values with their labels, units and ranges, saves the whole rig on a change,'
+      + ' refuses a gear ratio of 0 beside it saving nothing, removes the arm, renames the rig, deletes it only once'
+      + ' asked, lists a rig in a newer format saying why it cannot be read, and fits a phone.');
+}
+
+await main();

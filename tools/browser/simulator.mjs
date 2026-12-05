@@ -120,7 +120,7 @@ async function itCarriesTheSimulatorAlone(page, engine) {
   const heading = await page.locator('header h1').textContent();
   check(heading === 'Simulator', `${engine}: the page is headed "${heading}"`);
   const tabs = await page.locator('nav [data-tab]').evaluateAll((all) => all.map((tab) => tab.dataset.tab));
-  check(tabs.join(',') === 'robot,simulate,launch,spindexer', `${engine}: the page offers the tabs ${tabs.join(', ')}`);
+  check(tabs.join(',') === 'robot,rig,simulate,launch,spindexer', `${engine}: the page offers the tabs ${tabs.join(', ')}`);
   check(await page.locator('#edit, #editor, #files, #git, #who, select#robot, #adb').count() === 0,
       `${engine}: the page still carries the editor, the branch panel or who is signed in`);
   check(await page.locator('#simulate').isVisible(), `${engine}: the page does not open on Simulate`);
@@ -209,7 +209,7 @@ async function main() {
     }
     process.exit(1);
   }
-  console.log('the simulator\'s page is titled Simulator, offers Robot, Simulate, '
+  console.log('the simulator\'s page is titled Simulator, offers Robot, Rig, Simulate, '
       + 'Launch Sim and Spindexer Sim alone and opens on Simulate even when asked for #edit, shows a compile error with its '
       + 'file and line and lists the op modes once it is fixed, asks for a run and shows its live view and the robot description it was made on, sets out '
       + 'the Launch Sim\'s and the Spindexer Sim\'s settings, and asks for nothing outside /sim, on this engine and '

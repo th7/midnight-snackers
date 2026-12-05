@@ -194,6 +194,27 @@
   #robot .field button.reset { padding: 0 6px; font-size: 13px; line-height: 1.6; }
   #robot .field button.reset.unneeded { visibility: hidden; }
   #robot .hub { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: center; padding: 5px 14px 10px; }
+  #rig aside { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; overflow-x: hidden; }
+  #rig .rig-list { list-style: none; margin: 0 20px; padding: 6px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  #rig .rig-list li + li { border-top: 1px solid var(--line); }
+  #rig .rig-list button { display: block; width: 100%; border: 0; border-radius: 0; background: none; text-align: left; padding: 6px 14px; overflow-wrap: anywhere; }
+  #rig .rig-list button[aria-current="true"] { background: var(--hover); font-weight: 600; }
+  #rig .rig-list .refused { color: var(--bad); font-size: 12px; font-weight: 400; }
+  #rig .rig-create { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 6px; align-items: center; margin: 0 20px; }
+  #rig .rig-create label { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+  #rig .rig-create .rule { grid-column: 1 / -1; margin: 0; color: var(--bad); font-size: 12px; overflow-wrap: anywhere; }
+  #rig input[type="text"], #rig select { font: inherit; min-width: 0; max-width: 100%; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  #rig input[aria-invalid="true"], #rig select[aria-invalid="true"] { border-color: var(--bad); background: var(--bad-soft); }
+  #rig .rig-editor { border: 0; padding: 0 0 20px; overflow: auto; min-width: 0; }
+  #rig .rig-bar h2 { font-size: 14px; font-weight: 600; margin: 0 6px 0 0; overflow-wrap: anywhere; }
+  #rig .rig-bar input[type="text"] { width: 10em; }
+  #rig .rig-bar .rig-ask { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  #rig .rig-mechanism { max-width: 760px; }
+  #rig .rig-mechanism > summary .remove { margin-left: auto; padding: 0 8px; font-size: 12px; font-weight: 500; }
+  #rig .setting.text .control { grid-template-columns: minmax(0, 14em) 3.4em; }
+  #rig .setting.text .control .reset { grid-column: 2; }
+  #rig .setting.text .control input, #rig .setting.text .control select { width: 100%; }
+  #rig .rig-add { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 14px; border-top: 1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -201,6 +222,7 @@
   <h1>Simulator</h1>
   <nav role="tablist">
     <button role="tab" data-tab="robot" aria-selected="false" aria-controls="robot">Robot</button>
+    <button role="tab" data-tab="rig" aria-selected="false" aria-controls="rig">Rig</button>
     <button role="tab" data-tab="simulate" aria-selected="true" aria-controls="simulate">Simulate</button>
     <button role="tab" data-tab="launch" aria-selected="false" aria-controls="launch">Launch Sim</button>
     <button role="tab" data-tab="spindexer" aria-selected="false" aria-controls="spindexer">Spindexer Sim</button>
@@ -237,6 +259,34 @@
       <div class="hub" id="robot-directions"></div>
     </details>
     <div id="robot-groups"></div>
+  </section>
+</main>
+<main id="rig" class="panel" role="tabpanel" hidden>
+  <aside aria-label="Rigs">
+    <div class="section-label">Rigs</div>
+    <ul id="rig-list" class="rig-list" hidden></ul>
+    <p id="rig-none" class="empty">No rig yet.</p>
+    <form id="rig-create" class="rig-create">
+      <label for="rig-create-name">A new rig, named as its file is</label>
+      <input id="rig-create-name" type="text" autocomplete="off" spellcheck="false" placeholder="arm-test" aria-describedby="rig-create-rule">
+      <button type="submit">Create</button>
+      <p id="rig-create-rule" class="rule" role="alert" hidden></p>
+    </form>
+    <p class="note">A rig is a bench of mechanisms with no drivetrain, to try a mechanism's code on before it is on the robot. Each rig is a file of its own in your checkout, under TeamCode/rigs, and every change is saved into it as you make it, to commit with your code.</p>
+  </aside>
+  <section class="launch-settings rig-editor" aria-label="The rig">
+    <div class="launch-bar rig-bar" id="rig-bar" hidden>
+      <h2 id="rig-title"></h2>
+      <input id="rig-rename-name" type="text" autocomplete="off" spellcheck="false" aria-label="The rig's new name">
+      <button id="rig-rename" type="button">Rename</button>
+      <button id="rig-delete" type="button">Delete</button>
+      <span id="rig-delete-ask" class="rig-ask" hidden><span id="rig-delete-says"></span><button id="rig-delete-yes" type="button">Delete it</button><button id="rig-delete-no" type="button">Keep it</button></span>
+      <p id="rig-message" class="launch-message" role="status"></p>
+    </div>
+    <p id="rig-refused" class="robot-notices" role="alert" hidden></p>
+    <div id="rig-mechanisms"></div>
+    <div id="rig-add" class="rig-add" hidden></div>
+    <div id="rig-empty" class="stage-empty">Create a rig, or pick one, to set out its mechanisms.</div>
   </section>
 </main>
 <main id="simulate" class="panel" role="tabpanel">
@@ -363,7 +413,7 @@
     var text = hash.charAt(0) === '#' ? hash.slice(1) : hash;
     var mark = text.indexOf('?');
     var name = mark < 0 ? text : text.slice(0, mark);
-    var known = name === 'robot' || name === 'simulate' || name === 'launch' || name === 'spindexer';
+    var known = name === 'robot' || name === 'rig' || name === 'simulate' || name === 'launch' || name === 'spindexer';
     return { name: known ? name : 'simulate',
              options: known && mark >= 0 ? text.slice(mark + 1) : '' };
   }
@@ -380,6 +430,7 @@
     var want = '#' + name + (tabOptions ? '?' + tabOptions : '');
     if (location.hash !== want) { history.replaceState(null, '', want); }
     if (name === 'robot' && robot) { robot.enter(); }
+    if (name === 'rig' && rig) { rig.enter(); }
     if (name === 'simulate' && simulate) { simulate.enter(); simulate.again(); }
     if (name === 'launch' && launch) { launch.enter(); }
     if (name === 'spindexer' && spindexer) { spindexer.enter(); }
@@ -2167,11 +2218,464 @@
     return { enter: load };
   }
 
+  function theRigTab() {
+    var list = document.getElementById('rig-list');
+    var none = document.getElementById('rig-none');
+    var createForm = document.getElementById('rig-create');
+    var createName = document.getElementById('rig-create-name');
+    var createRule = document.getElementById('rig-create-rule');
+    var bar = document.getElementById('rig-bar');
+    var title = document.getElementById('rig-title');
+    var renameName = document.getElementById('rig-rename-name');
+    var rename = document.getElementById('rig-rename');
+    var remove = document.getElementById('rig-delete');
+    var ask = document.getElementById('rig-delete-ask');
+    var askSays = document.getElementById('rig-delete-says');
+    var removeYes = document.getElementById('rig-delete-yes');
+    var removeNo = document.getElementById('rig-delete-no');
+    var message = document.getElementById('rig-message');
+    var refusedHost = document.getElementById('rig-refused');
+    var mechanismsHost = document.getElementById('rig-mechanisms');
+    var addHost = document.getElementById('rig-add');
+    var empty = document.getElementById('rig-empty');
+
+    var TEXTS = {
+      arm: [
+        { key: 'name', label: 'Name', says: 'What the rig calls this mechanism.' },
+        { key: 'motor', label: 'Motor', says: 'The motor turning the arm, as its maker\'s sheet gives it.' },
+        { key: 'motor_name', label: 'Configured as', says: 'The name the code asks the hardware map for the motor by.' },
+        { key: 'direction', label: 'Positive power', says: 'Which way the arm turns on positive power with the motor\'s direction left forward.' }
+      ]
+    };
+
+    var listing = null;
+    var chosen = null;
+    var fields = [];
+    var asked = false;
+    var saving = false;
+    var pending = null;
+    var refusal = null;
+
+    function el(tag, className, text) {
+      var made = document.createElement(tag);
+      if (className) { made.className = className; }
+      if (text !== undefined && text !== null) { made.textContent = text; }
+      return made;
+    }
+
+    function clear(node) {
+      while (node.firstChild) { node.removeChild(node.firstChild); }
+    }
+
+    function finite(n) {
+      return typeof n === 'number' && isFinite(n);
+    }
+
+    function short(n) {
+      return finite(n) ? String(Math.round(n * 10000) / 10000) : '–';
+    }
+
+    function say(text, bad) {
+      message.textContent = text;
+      if (bad) { message.classList.add('bad'); } else { message.classList.remove('bad'); }
+    }
+
+    function lost(e) {
+      say('Lost the host: ' + e + '. ' + TO_RESTART, true);
+    }
+
+    function kindOf(name) {
+      return ((listing && listing.kinds) || []).filter(function (kind) { return kind.kind === name; })[0] || null;
+    }
+
+    function rigOf(name) {
+      return ((listing && listing.rigs) || []).filter(function (rig) { return rig.name === name; })[0] || null;
+    }
+
+    function exchange(method, url, body) {
+      var init = { method: method, cache: 'no-store' };
+      if (body !== undefined) {
+        init.headers = { 'Content-Type': 'application/json; charset=utf-8' };
+        init.body = body;
+      }
+      return fetch(url, init).then(function (r) {
+        if (r.status === 403) { location.reload(); return { reloading: true }; }
+        return r.text().then(function (text) {
+          if (r.ok) { return { listing: JSON.parse(text) }; }
+          var rule = text;
+          try { rule = JSON.parse(text).rule || text; } catch (e) { rule = text; }
+          return { rule: rule, status: r.status };
+        });
+      });
+    }
+
+    function at(name) {
+      return '/sim/rigs/' + encodeURIComponent(name);
+    }
+
+    function unreadable(field) {
+      return field.number && (field.input.value.trim() === '' || !finite(Number(field.input.value))
+          || (!!field.input.validity && field.input.validity.badInput));
+    }
+
+    function valueOf(field) {
+      return field.number ? Number(field.input.value) : field.input.value;
+    }
+
+    function unsaved(field) {
+      return unreadable(field) || valueOf(field) !== field.saved;
+    }
+
+    function showMarks() {
+      fields.forEach(function (field) {
+        var said = unreadable(field) ? 'This is not a number. Type one, or put back the value saved.'
+          : refusal !== null && refusal.field === field ? refusal.rule : '';
+        field.rule.textContent = said;
+        field.rule.hidden = !said;
+        if (said) { field.input.setAttribute('aria-invalid', 'true'); } else { field.input.removeAttribute('aria-invalid'); }
+        field.reset.classList.toggle('unneeded', !unsaved(field));
+      });
+    }
+
+    function mechanismsAsked(without) {
+      var rig = rigOf(chosen);
+      var mechanisms = [];
+      (rig.mechanisms || []).forEach(function (mechanism, index) {
+        if (index === without) { return; }
+        var one = { kind: mechanism.kind };
+        fields.forEach(function (field) {
+          if (field.index === index) { one[field.key] = valueOf(field); }
+        });
+        mechanisms.push(one);
+      });
+      return JSON.stringify({ mechanisms: mechanisms });
+    }
+
+    function savedFrom(answer) {
+      listing = answer;
+      var rig = rigOf(chosen);
+      fields.forEach(function (field) {
+        var mechanism = rig && rig.mechanisms ? rig.mechanisms[field.index] : null;
+        if (mechanism && Object.prototype.hasOwnProperty.call(mechanism, field.key)) {
+          field.saved = mechanism[field.key];
+        }
+        if (field.key === 'name' && field.summary) { field.summary.textContent = field.summaryOf(field.saved); }
+      });
+      showList();
+    }
+
+    function save(from) {
+      if (!chosen) { return; }
+      if (refusal !== null) { refusal = null; say('', false); }
+      showMarks();
+      if (fields.some(unreadable)) { return; }
+      if (saving) { pending = from; return; }
+      saving = true;
+      var name = chosen;
+      exchange('PUT', at(name), mechanismsAsked(-1)).then(function (answer) {
+        if (answer.reloading || name !== chosen) { return; }
+        if (answer.rule !== undefined) {
+          refusal = { field: from, rule: answer.rule };
+          say('Nothing was saved: ' + answer.rule + '.', true);
+          showMarks();
+          return;
+        }
+        savedFrom(answer.listing);
+        say('Saved into ' + name + '.json.', false);
+        showMarks();
+      }).catch(lost).then(function () {
+        saving = false;
+        if (pending !== null) {
+          var next = pending;
+          pending = null;
+          save(next);
+        }
+      });
+    }
+
+    function field(made, row, control) {
+      made.reset = el('button', 'reset unneeded', 'put back');
+      made.reset.type = 'button';
+      made.reset.addEventListener('click', function () {
+        made.input.value = String(made.saved);
+        save(made);
+      });
+      made.reset.setAttribute('aria-label', 'Put ' + made.label + ' back to the value saved');
+      made.input.addEventListener('input', showMarks);
+      made.input.addEventListener('change', function () { save(made); });
+      control.appendChild(made.reset);
+      made.rule = el('p', 'rule');
+      made.rule.id = made.input.id + '-rule';
+      made.rule.hidden = true;
+      made.rule.setAttribute('role', 'alert');
+      made.input.setAttribute('aria-describedby', made.input.id + '-says ' + made.rule.id);
+      row.appendChild(made.rule);
+      fields.push(made);
+      return made;
+    }
+
+    function settingRow(index, key, label, className) {
+      var row = el('div', 'setting' + (className ? ' ' + className : ''));
+      row.setAttribute('data-mechanism', String(index));
+      row.setAttribute('data-value', key);
+      var id = 'rig-value-' + index + '-' + key;
+      var shownLabel = el('label', 'setting-label', label);
+      shownLabel.htmlFor = id;
+      row.appendChild(shownLabel);
+      var control = el('span', 'control');
+      row.appendChild(control);
+      return { row: row, control: control, id: id };
+    }
+
+    function textRow(index, mechanism, kind, text, details, summaryOf) {
+      var made = settingRow(index, text.key, text.label, 'text');
+      var input;
+      var options = null;
+      if (text.key === 'motor') {
+        options = (kind.motors || []).map(function (motor) { return { name: motor, label: motor }; });
+      } else if (text.key === 'direction') {
+        options = (kind.directions || []).map(function (way) { return { name: way.name, label: way.says }; });
+      }
+      if (options) {
+        input = document.createElement('select');
+        options.forEach(function (option) {
+          var one = el('option', '', option.label);
+          one.value = option.name;
+          input.appendChild(one);
+        });
+      } else {
+        input = document.createElement('input');
+        input.type = 'text';
+        input.autocomplete = 'off';
+        input.spellcheck = false;
+      }
+      input.id = made.id;
+      input.value = mechanism[text.key];
+      made.control.appendChild(input);
+      var one = field({ index: index, key: text.key, number: false, label: text.label, input: input,
+                        saved: mechanism[text.key] }, made.row, made.control);
+      if (text.key === 'name') {
+        one.summary = details.querySelector('summary .rig-mechanism-name');
+        one.summaryOf = summaryOf;
+      }
+      var says = el('p', 'says', text.says);
+      says.id = made.id + '-says';
+      made.row.appendChild(says);
+      return made.row;
+    }
+
+    function stepOf(value) {
+      var span = value.most - value.least;
+      var places = Math.min(4, Math.max(2, span > 0 ? 2 - Math.floor(Math.log(span) / Math.LN10) : 2));
+      return (1 / Math.pow(10, places)).toFixed(places);
+    }
+
+    function numberRow(index, mechanism, value) {
+      var made = settingRow(index, value.name, value.label, '');
+      var input = document.createElement('input');
+      input.id = made.id;
+      input.type = 'number';
+      input.min = String(value.least);
+      input.max = String(value.most);
+      input.step = stepOf(value);
+      input.value = String(mechanism[value.name]);
+      made.control.appendChild(input);
+      made.control.appendChild(el('span', 'unit', value.unit || ''));
+      field({ index: index, key: value.name, number: true, label: value.label, input: input,
+              saved: mechanism[value.name] }, made.row, made.control);
+      var unit = value.unit ? ' ' + value.unit : '';
+      var says = el('p', 'says', value.says + ' From ' + short(value.least) + ' to ' + short(value.most) + unit + '.');
+      says.id = made.id + '-says';
+      made.row.appendChild(says);
+      return made.row;
+    }
+
+    function mechanismPart(mechanism, index) {
+      var kind = kindOf(mechanism.kind);
+      var details = el('details', 'launch-group rig-mechanism');
+      details.open = true;
+      details.setAttribute('data-mechanism', String(index));
+      details.setAttribute('data-kind', mechanism.kind);
+      var label = kind ? kind.label : mechanism.kind;
+      var summaryOf = function (name) { return label + ' · ' + name; };
+      var summary = el('summary');
+      summary.appendChild(el('span', 'rig-mechanism-name', summaryOf(mechanism.name)));
+      var removing = el('button', 'remove', 'Remove');
+      removing.type = 'button';
+      removing.setAttribute('aria-label', 'Remove ' + mechanism.name + ' from the rig');
+      removing.addEventListener('click', function (event) {
+        event.preventDefault();
+        removeMechanism(index);
+      });
+      summary.appendChild(removing);
+      details.appendChild(summary);
+      if (kind && kind.says) { details.appendChild(el('p', 'says group-says', kind.says)); }
+      if (!kind) { return details; }
+      (TEXTS[mechanism.kind] || []).forEach(function (text) {
+        details.appendChild(textRow(index, mechanism, kind, text, details, summaryOf));
+      });
+      (kind.values || []).forEach(function (value) { details.appendChild(numberRow(index, mechanism, value)); });
+      return details;
+    }
+
+    function showList() {
+      clear(list);
+      var rigs = (listing && listing.rigs) || [];
+      rigs.forEach(function (rig) {
+        var li = el('li');
+        var pick = el('button', '', rig.name);
+        pick.type = 'button';
+        pick.setAttribute('data-rig', rig.name);
+        pick.setAttribute('aria-current', rig.name === chosen ? 'true' : 'false');
+        if (rig.refused) {
+          pick.appendChild(el('div', 'refused', 'cannot be read'));
+        } else {
+          var count = (rig.mechanisms || []).length;
+          pick.appendChild(el('div', 'says', count === 0 ? 'no mechanism' : count === 1 ? '1 mechanism' : count + ' mechanisms'));
+        }
+        pick.addEventListener('click', function () {
+          chosen = rig.name;
+          say('', false);
+          render();
+        });
+        li.appendChild(pick);
+        list.appendChild(li);
+      });
+      list.hidden = rigs.length === 0;
+      none.hidden = rigs.length !== 0;
+    }
+
+    function render() {
+      fields = [];
+      refusal = null;
+      pending = null;
+      if (chosen !== null && !rigOf(chosen)) { chosen = null; }
+      if (chosen === null && listing && listing.rigs && listing.rigs.length) { chosen = listing.rigs[0].name; }
+      showList();
+      clear(mechanismsHost);
+      clear(addHost);
+      ask.hidden = true;
+      remove.hidden = false;
+      var rig = chosen === null ? null : rigOf(chosen);
+      bar.hidden = !rig;
+      empty.hidden = !!rig;
+      addHost.hidden = !rig || !!rig.refused;
+      refusedHost.hidden = !rig || !rig.refused;
+      if (!rig) { return; }
+      title.textContent = rig.name;
+      renameName.value = rig.name;
+      renameName.hidden = !!rig.refused;
+      rename.hidden = !!rig.refused;
+      if (rig.refused) {
+        refusedHost.textContent = 'This rig cannot be read: ' + rig.refused + '. Mend the file, or delete the rig.';
+        return;
+      }
+      (rig.mechanisms || []).forEach(function (mechanism, index) {
+        mechanismsHost.appendChild(mechanismPart(mechanism, index));
+      });
+      ((listing && listing.kinds) || []).forEach(function (kind) {
+        var adding = el('button', '', 'Add ' + kind.label.toLowerCase());
+        adding.type = 'button';
+        adding.setAttribute('data-kind', kind.kind);
+        adding.title = kind.says;
+        adding.addEventListener('click', function () { addMechanism(kind); });
+        addHost.appendChild(adding);
+      });
+    }
+
+    function changed(answer, said, then) {
+      if (answer.reloading) { return; }
+      if (answer.rule !== undefined) {
+        say('Nothing was saved: ' + answer.rule + '.', true);
+        return;
+      }
+      listing = answer.listing;
+      if (then) { then(); }
+      render();
+      say(said, false);
+    }
+
+    function addMechanism(kind) {
+      var name = chosen;
+      exchange('POST', at(name) + '/mechanisms?kind=' + encodeURIComponent(kind.kind)).then(function (answer) {
+        changed(answer, 'Added an ' + kind.label.toLowerCase() + ', saved into ' + name + '.json.');
+      }).catch(lost);
+    }
+
+    function removeMechanism(index) {
+      var name = chosen;
+      var gone = rigOf(name).mechanisms[index].name;
+      exchange('PUT', at(name), mechanismsAsked(index)).then(function (answer) {
+        changed(answer, 'Removed ' + gone + ', saved into ' + name + '.json.');
+      }).catch(lost);
+    }
+
+    createForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var name = createName.value.trim();
+      exchange('POST', '/sim/rigs?name=' + encodeURIComponent(name)).then(function (answer) {
+        if (answer.reloading) { return; }
+        createRule.textContent = answer.rule !== undefined ? answer.rule : '';
+        createRule.hidden = answer.rule === undefined;
+        if (answer.rule !== undefined) {
+          createName.setAttribute('aria-invalid', 'true');
+          return;
+        }
+        createName.removeAttribute('aria-invalid');
+        createName.value = '';
+        changed(answer, 'Created ' + name + '.json.', function () { chosen = name; });
+      }).catch(lost);
+    });
+
+    rename.addEventListener('click', function () {
+      var from = chosen;
+      var to = renameName.value.trim();
+      if (to === from) { return; }
+      exchange('POST', at(from) + '/rename?to=' + encodeURIComponent(to)).then(function (answer) {
+        changed(answer, 'Renamed ' + from + ' to ' + to + '.', function () { chosen = to; });
+      }).catch(lost);
+    });
+
+    remove.addEventListener('click', function () {
+      askSays.textContent = 'Delete ' + chosen + '.json from your checkout?';
+      remove.hidden = true;
+      ask.hidden = false;
+      removeNo.focus();
+    });
+
+    removeNo.addEventListener('click', function () {
+      ask.hidden = true;
+      remove.hidden = false;
+    });
+
+    removeYes.addEventListener('click', function () {
+      var name = chosen;
+      exchange('DELETE', at(name)).then(function (answer) {
+        changed(answer, 'Deleted ' + name + '.json.', function () { chosen = null; });
+      }).catch(lost);
+    });
+
+    function load() {
+      if (asked) { return; }
+      asked = true;
+      exchange('GET', '/sim/rigs').then(function (answer) {
+        if (answer.reloading) { return; }
+        if (answer.rule !== undefined) { asked = false; say(answer.rule, true); return; }
+        listing = answer.listing;
+        render();
+      }).catch(function (e) { asked = false; lost(e); });
+    }
+
+    return { enter: load };
+  }
+
   var robot = null;
+  var rig = null;
   var simulate = null;
   var launch = null;
   var spindexer = null;
   part('the robot description', function () { robot = theRobotTab(); });
+  part('the rigs', function () { rig = theRigTab(); });
   part('the simulator', function () { simulate = theSimulateTab(); });
   part('the launch sim', function () { launch = theLaunchTab(); });
   part('the spindexer sim', function () { spindexer = theSpindexerTab(); });

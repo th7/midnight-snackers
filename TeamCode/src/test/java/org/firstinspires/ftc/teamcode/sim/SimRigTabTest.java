@@ -1,0 +1,135 @@
+package org.firstinspires.ftc.teamcode.sim;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import org.firstinspires.ftc.teamcode.sim.TestAutos.HangingAuto;
+import org.junit.After;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+public class SimRigTabTest {
+    private static final Path BROWSER_CHECKS = Paths.get("..", "tools", "browser");
+    private static final Path THE_CHECK = BROWSER_CHECKS.resolve("rig.mjs");
+    private static final Path WHAT_THE_TAB_IS_ANSWERED = BROWSER_CHECKS.resolve("rig-answers.json");
+    private static final String A_TEAMMATES_RIGS = "/home/teammate/midnight-snackers/TeamCode/rigs";
+
+    static final String MISNAMED = "-arm";
+    static final String NAMED = "arm-test";
+    static final String RENAMED = "wrist";
+    static final String GEARED_40 = "{\"mechanisms\":[{\"kind\":\"arm\",\"name\":\"arm\","
+            + "\"motor\":\"REV HD Hex (bare)\",\"motor_name\":\"arm\",\"direction\":\"raises\",\"gear_ratio\":40,"
+            + "\"mass_kg\":0.5,\"pivot_to_mass_m\":0.2,\"lower_stop_deg\":-30,\"upper_stop_deg\":90,"
+            + "\"start_deg\":-30}]}";
+    static final String GEARED_0 = GEARED_40.replace("\"gear_ratio\":40", "\"gear_ratio\":0");
+    static final String EMPTIED = "{\"mechanisms\":[]}";
+    static final String NEWER = "{\"format\": 2, \"mechanisms\": []}";
+
+    @Rule
+    public TemporaryFolder folder = new TemporaryFolder();
+
+    private final List<SimBench> benches = new ArrayList<>();
+    private Path rigs;
+
+    @After
+    public void stopBenches() {
+        benches.forEach(SimBench::stop);
+    }
+
+    private SimBench aBench() throws IOException {
+        Path outputDir = folder.newFolder().toPath().resolve("sim");
+        rigs = outputDir.resolve(SimRigs.DIRECTORY);
+        SimBench bench = new SimBench(SimCatalog.of(HangingAuto.class), null, outputDir, SimBench.Waits.ofTheBench());
+        benches.add(bench);
+        return bench;
+    }
+
+    private static TinyHttpServer.Response asked(SimBench bench, String method, String target, String body) {
+        return bench.routes("ada").handle(TinyHttpServer.Request.of(method, target, body));
+    }
+
+    private JsonElement answer(SimBench bench, String method, String target, String body) {
+        String said = asked(bench, method, target, body).body.replace(rigs.toString(), A_TEAMMATES_RIGS);
+        return new Gson().fromJson(said, JsonElement.class);
+    }
+
+    private String whatTheBenchAnswersTheTab() throws IOException {
+        SimBench bench = aBench();
+        JsonObject answers = new JsonObject();
+        answers.add("listing", answer(bench, "GET", "/rigs", ""));
+        answers.add("misnamed", answer(bench, "POST", "/rigs?name=" + MISNAMED, ""));
+        answers.add("created", answer(bench, "POST", "/rigs?name=" + NAMED, ""));
+        answers.add("added", answer(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=arm", ""));
+        answers.add("geared", answer(bench, "PUT", "/rigs/" + NAMED, GEARED_40));
+        answers.add("refused", answer(bench, "PUT", "/rigs/" + NAMED, GEARED_0));
+        answers.add("emptied", answer(bench, "PUT", "/rigs/" + NAMED, EMPTIED));
+        answers.add("renamed", answer(bench, "POST", "/rigs/" + NAMED + "/rename?to=" + RENAMED, ""));
+        answers.add("deleted", answer(bench, "DELETE", "/rigs/" + RENAMED, ""));
+        Files.createDirectories(rigs);
+        Files.write(rigs.resolve("newer.json"), NEWER.getBytes(StandardCharsets.UTF_8));
+        answers.add("unreadable", answer(bench, "GET", "/rigs", ""));
+        return new Gson().toJson(answers);
+    }
+
+    @Test
+    public void aRigCreatedAndGivenAnArmOnTheBenchIsAFileInItsRigsDirectory() throws IOException {
+        SimBench bench = aBench();
+
+        assertEquals(200, asked(bench, "POST", "/rigs?name=" + NAMED, "").status);
+        assertEquals(200, asked(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=arm", "").status);
+        TinyHttpServer.Response refused = asked(bench, "PUT", "/rigs/" + NAMED, GEARED_0);
+
+        String file = new String(Files.readAllBytes(rigs.resolve(NAMED + ".json")), StandardCharsets.UTF_8);
+        assertTrue(file, file.contains("\"motor\": \"REV HD Hex (bare)\""));
+        assertTrue(file, file.contains("\"gear_ratio\": 60,"));
+        assertTrue(file, file.contains("\"motor_name\": \"arm\""));
+        assertEquals(400, refused.status);
+        assertTrue(refused.body, refused.body.contains("Gear ratio is from 1.0 to 1000.0 :1, not 0.0"));
+    }
+
+    @Test
+    public void whatTheRigTabsBrowserCheckIsAnsweredIsShapedAsTheBenchAnswersIt() throws IOException {
+        String answered = whatTheBenchAnswersTheTab();
+
+        if (Boolean.getBoolean(SimTrace.REGENERATE)) {
+            RepoFile.write(WHAT_THE_TAB_IS_ANSWERED, answered.getBytes(StandardCharsets.UTF_8));
+            throw new AssertionError("regenerated " + WHAT_THE_TAB_IS_ANSWERED.toAbsolutePath()
+                    + ". A run that wrote the answers has not checked them: read the diff, then re-run without -D"
+                    + SimTrace.REGENERATE + ".");
+        }
+        assertTrue(
+                "no answers at " + WHAT_THE_TAB_IS_ANSWERED.toAbsolutePath() + " for the Rig tab's check. Write"
+                        + " them with:\n  ./gradlew :TeamCode:testDebugUnitTest --rerun -D" + SimTrace.REGENERATE
+                        + "=true --tests '*SimRigTabTest*'",
+                Files.isRegularFile(WHAT_THE_TAB_IS_ANSWERED));
+        JsonElement kept = new Gson()
+                .fromJson(
+                        new String(Files.readAllBytes(WHAT_THE_TAB_IS_ANSWERED), StandardCharsets.UTF_8),
+                        JsonElement.class);
+        assertEquals(
+                "the answers " + THE_CHECK + " gives the Rig tab are no longer as the bench gives them;"
+                        + " regenerate with -D" + SimTrace.REGENERATE + "=true --tests '*SimRigTabTest*'",
+                new Gson().fromJson(answered, JsonElement.class),
+                kept);
+    }
+
+    @Test
+    public void theBrowserCheckSendsWhatItsAnswersWereMadeFrom() throws IOException {
+        String check = new String(Files.readAllBytes(THE_CHECK), StandardCharsets.UTF_8);
+
+        for (String sent : List.of(MISNAMED, NAMED, RENAMED, GEARED_40, GEARED_0, EMPTIED)) {
+            assertTrue(THE_CHECK + " expects the tab to send " + sent, check.contains("'" + sent + "'"));
+        }
+    }
+}

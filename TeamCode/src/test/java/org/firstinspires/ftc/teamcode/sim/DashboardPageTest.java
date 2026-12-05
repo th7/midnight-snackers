@@ -93,6 +93,22 @@ public class DashboardPageTest {
     }
 
     @Test
+    public void theDashboardHasARigTabBetweenRobotAndSimulate() {
+        assertTrue(PAGE, PAGE.contains("data-tab=\"rig\" aria-selected=\"false\" aria-controls=\"rig\""));
+        assertTrue(PAGE, PAGE.contains("<main id=\"rig\" class=\"panel\" role=\"tabpanel\" hidden>"));
+        assertTrue(PAGE, PAGE.contains("'/sim/rigs'"));
+        assertTrue(
+                "the Rig tab comes after Robot and before Simulate",
+                PAGE.indexOf("data-tab=\"robot\"") < PAGE.indexOf("data-tab=\"rig\"")
+                        && PAGE.indexOf("data-tab=\"rig\"") < PAGE.indexOf("data-tab=\"simulate\""));
+        int rigTab = PAGE.indexOf("part('the rigs', ");
+        assertTrue("the rigs start as a part of their own", rigTab >= 0);
+        assertTrue(
+                "and before the tabs, so the tab it is opened on can enter it",
+                rigTab < PAGE.indexOf("part('the tabs', wireTabs)"));
+    }
+
+    @Test
     public void theDashboardHasASpindexerSimTabAfterLaunchSim() {
         assertTrue(PAGE, PAGE.contains("data-tab=\"spindexer\" aria-selected=\"false\" aria-controls=\"spindexer\""));
         assertTrue(PAGE, PAGE.contains("<main id=\"spindexer\" class=\"panel\" role=\"tabpanel\" hidden>"));
@@ -126,7 +142,8 @@ public class DashboardPageTest {
             "#launch?resolution=low",
             "#spindexer",
             "#spindexer?resolution=low",
-            "#robot"
+            "#robot",
+            "#rig"
         };
 
         String[] got = tabsOnTheDashboard(asked);
@@ -144,6 +161,7 @@ public class DashboardPageTest {
         assertEquals("the Spindexer Sim tab is a tab of its own", "spindexer ", got[10]);
         assertEquals("spindexer resolution=low", got[11]);
         assertEquals("the Robot tab is a tab of its own", "robot ", got[12]);
+        assertEquals("the Rig tab is a tab of its own", "rig ", got[13]);
     }
 
     private String[] tabsOnTheDashboard(String[] asked) throws Exception {

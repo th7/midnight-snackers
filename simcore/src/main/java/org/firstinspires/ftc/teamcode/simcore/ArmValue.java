@@ -8,9 +8,9 @@ public enum ArmValue {
     MASS("mass_kg", "Arm mass", "kg", "The mass of the arm and whatever it carries.", 0.5, 0.01, 20),
     PIVOT_TO_MASS(
             "pivot_to_mass_m",
-            "Pivot to centre of mass",
+            "Pivot to center of mass",
             "m",
-            "How far the arm's centre of mass is from its pivot.",
+            "How far the arm's center of mass is from its pivot.",
             0.2,
             0.01,
             2),

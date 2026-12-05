@@ -130,7 +130,7 @@ looking at it.
 
 `tools/browser/simulator.mjs` opens the same `dashboard.html` as the local simulator
 serves it, over a throwaway server that answers `/` and `/sim/*` and nothing else. There
-the page is titled Simulator, offers Robot, Simulate, Launch Sim and Spindexer Sim alone, opens on
+the page is titled Simulator, offers Robot, Rig, Simulate, Launch Sim and Spindexer Sim alone, opens on
 Simulate even when it is asked for the `#edit` an old link may carry, shows a checkout
 that does not compile by its file and line, runs an op mode and lists it with the robot
 description it was made on, and sets out both sims'
@@ -150,6 +150,20 @@ mechanism's direction by what positive power does, the four drive motors' among 
 could not keep from the older file, and does not scroll sideways on a phone.
 `SimRobotTabTest` fails when the bench's answers are no longer shaped as the ones kept,
 saying to regenerate them with `-DsimTrace.regenerate=true`.
+
+`tools/browser/rig.mjs` opens the same `dashboard.html` on its **Rig tab**, over a
+throwaway server that answers `/sim/rigs` with what the bench itself answered, kept at
+`tools/browser/rig-answers.json`: no rig, a rig named as no file can be refused,
+`arm-test` created, an arm added, its gear ratio saved at 40:1, a gear ratio of 0
+refused, the arm removed, the rig renamed and deleted, and a rig in a newer format
+listed. The server takes only the requests those answers were made from, so a tab that
+sends anything else fails the check. There the tab comes after Robot, shows the refused
+name's rule beside it, sets out the added arm's values with their labels, units and
+ranges, saves the whole rig on each change, shows the refused gear ratio's rule beside
+it with nothing saved and puts it back, deletes a rig only once asked, says why a rig
+in a newer format cannot be read, and does not scroll sideways on a phone.
+`SimRigTabTest` fails when the bench's answers are no longer the ones kept, saying to
+regenerate them with `-DsimTrace.regenerate=true`.
 
 `tools/browser/launch.mjs` opens the **Launch Sim's page** the same way, over a
 throwaway server that answers `/launches/<id>/shot` with shots built by hand -- a lob
