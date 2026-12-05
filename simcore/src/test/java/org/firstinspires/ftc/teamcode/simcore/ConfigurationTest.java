@@ -1,7 +1,6 @@
 package org.firstinspires.ftc.teamcode.simcore;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
@@ -80,16 +79,6 @@ public class ConfigurationTest {
                 Configuration.committedAs(List.of(
                         new Configuration.Committed("intake", new Configuration.Servo("ramp")),
                         new Configuration.Committed("ramp", new Configuration.Servo("ramp")))));
-    }
-
-    @Test
-    public void aConfigurationIsCommittedUnderItsOwnNamesUntilADeviceIsCommittedUnderAnother() {
-        Configuration own = Valid.value(Configuration.of(List.of(new Configuration.Servo("ramp"))));
-        Configuration renamed = Valid.value(Configuration.committedAs(
-                List.of(new Configuration.Committed("ramp", new Configuration.Servo("lift")))));
-
-        assertTrue(own.committedUnderTheirOwnNames());
-        assertFalse(renamed.committedUnderTheirOwnNames());
     }
 
     @Test

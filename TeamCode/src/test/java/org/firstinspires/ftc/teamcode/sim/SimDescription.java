@@ -192,16 +192,6 @@ public final class SimDescription {
         return json;
     }
 
-    static String renames(Configuration configuration) {
-        List<String> renames = new ArrayList<>();
-        for (Configuration.Committed committed : configuration.committed()) {
-            if (!committed.as().equals(committed.device().name())) {
-                renames.add(committed.as() + " as " + committed.device().name());
-            }
-        }
-        return String.join(", ", renames);
-    }
-
     private static String said(Configuration configuration) {
         List<String> devices = new ArrayList<>();
         for (Configuration.Device device : configuration.devices()) {

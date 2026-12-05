@@ -161,15 +161,6 @@ public final class Configuration {
         return committed;
     }
 
-    public boolean committedUnderTheirOwnNames() {
-        for (Committed one : committed) {
-            if (!one.as().equals(one.device().name())) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     public Optional<Device> committed(String as) {
         for (Committed one : committed) {
             if (one.as().equals(as)) {

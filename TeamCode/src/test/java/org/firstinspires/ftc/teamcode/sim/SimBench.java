@@ -903,13 +903,8 @@ public final class SimBench {
                         child.kill();
                         break;
                     }
-                    if (handshake.startLine != null) {
-                        run.place(handshake.startLine, now());
-                    }
-                    line = handshake.firstContentLine;
-                    if (line == null) {
-                        continue;
-                    }
+                    run.place(handshake.startLine, now());
+                    continue;
                 }
                 try {
                     SimRunStream.accept(line, listener);

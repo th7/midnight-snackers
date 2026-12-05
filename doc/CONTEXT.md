@@ -842,43 +842,20 @@ bench, so the lines carry a **protocol** version: the bench refuses, by
 name and with whose the fix is, a child newer than itself or older than
 the oldest it still reads, rather than misreading it; and a test pins
 what a child of that oldest version printed. A child from before the
-version line prints content first and is that oldest version. The
-version also says what the child reads: from version 3 a child waits to
-be placed, so the bench places it first thing; an older child places
-itself at the origin, so the bench lets it run when that is the start
-pose and refuses it by name, with the fix, otherwise. From version 4 the
-start line may carry the op mode's seed and the child runs the robot
-drawn from it; an older child runs the exact robot whatever it is told,
-so the bench lets it run when that is the op mode's robot and refuses it
-by name, with the fix, when a seed is set. Version 5 named the robot a child
-simulated, when there were two; it is retired and its number is never used
-again, and a version 5 child is read as any other. From version 6 the start line may carry the **simulation
-constants** that were changed, and only those; an older child runs on the
-constants it was built with, so the bench lets it run when none were changed
-and refuses it by name, with the fix, when any were: pull `develop`. From
-version 7 it may carry the **robot description**'s hub and **configuration**
-when they differ from Reginald's as built; an older child runs on the ones it
-was built with, so the bench refuses it by name, with the fix, when either
-differs. From version 8 it may carry the **directions** too, when any mechanism is
-reversed; an older child runs every mechanism as built, so the bench refuses it by
-name, with the fix, when one is reversed. From version 9 the spinner is among the
-directions and the spindexer's constants among the constants; an older child runs the
-spindexer it was built with, so the bench refuses it by name, with the fix, when the
-spinner is reversed or a spindexer constant changed. From version 10 a device in the
-start line's configuration may carry the name it is committed under, beside the name the
-Robot tab gave it; an older child finds each device by the name it was built with, so the
-bench refuses it by name, with the fix, when a device is renamed. From version 11 the
-flywheels are among the directions and the launcher's constants among the constants; an
-older child runs the flywheels it was built with, so the bench refuses it by name, with the
-fix, when a flywheel is reversed or a launcher constant changed. From version 12 the
-launch's constants are among them too; an older child drops each pollen it feeds, so the
-bench refuses it by name, with the fix, when one changed. From version 13 the four drive
-motors are among the directions; an older child drives each wheel the way it was built
-to, so the bench refuses it by name, with the fix, when a drive motor is reversed. From
-version 14 Reginald as built drives its front wheels backward and its back wheels forward on
-positive power, and its two dead wheels are among the directions, counting down as the robot
-goes forward and left; an older child drives and counts them the other way whatever it is
-told, so the bench refuses every older child by name, with the fix: pull `develop`. Only the bench and its child speak this protocol: the browser's page
+version line prints content first and is that oldest version. The bench
+lists the op modes of any child it reads, but runs none below version 14:
+from version 14 Reginald as built drives its front wheels backward and its
+back wheels forward on positive power, and its two dead wheels are among the
+directions, counting down as the robot goes forward and left; an older child
+drives and counts them the other way whatever it is told, so the bench
+refuses every child below 14 by name, with the fix: pull `develop`. A child
+it runs waits to be placed, so the bench places it first thing: the start
+line carries the start pose, the op mode's seed, from which the child draws
+the robot it runs, or none for the exact robot, the **simulation constants**
+that were changed and only those, and the **robot description**'s hub,
+**configuration** and **directions** where they differ from Reginald's as
+built, each device in the configuration carrying the name it is committed
+under beside the name the Robot tab gave it. Only the bench and its child speak this protocol: the browser's page
 is reloaded when it changes, so it is never versioned. A tick's
 line is also the form the replay page reads, so a run the bench knows
 only by its lines is the same page the child wrote from its own

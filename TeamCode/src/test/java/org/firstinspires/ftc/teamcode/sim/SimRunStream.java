@@ -2,7 +2,6 @@ package org.firstinspires.ftc.teamcode.sim;
 
 import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.acmerobotics.roadrunner.Pose2d;
-import com.acmerobotics.roadrunner.Twist2d;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -21,7 +20,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
-import org.firstinspires.ftc.teamcode.simcore.Constants;
 import org.firstinspires.ftc.teamcode.simcore.Field;
 import org.firstinspires.ftc.teamcode.simcore.Flywheels;
 import org.firstinspires.ftc.teamcode.simcore.RobotDescription;
@@ -60,64 +58,6 @@ public final class SimRunStream {
 
         public static String wrongProtocol(int childProtocol) {
             return "wrong protocol: the simulator speaks " + childProtocol + ", this server " + PROTOCOL;
-        }
-
-        public static String cannotPlace(int childProtocol) {
-            return "wrong protocol: the simulator speaks " + childProtocol
-                    + " and cannot place the robot; placing needs " + PLACED_PROTOCOL;
-        }
-
-        public static String cannotSeed(int childProtocol) {
-            return "wrong protocol: the simulator speaks " + childProtocol
-                    + " and cannot run a seeded robot; a seed needs " + SEEDED_PROTOCOL;
-        }
-
-        public static String cannotTune(int childProtocol) {
-            return "wrong protocol: the simulator speaks " + childProtocol
-                    + " and runs on the constants it was built with; constants changed in " + SimDescription.FILE
-                    + " need " + CONSTANTS_PROTOCOL;
-        }
-
-        public static String cannotDescribe(int childProtocol) {
-            return "wrong protocol: the simulator speaks " + childProtocol
-                    + " and runs on the hub and configuration it was built with; changing them in "
-                    + SimDescription.FILE + " needs " + DESCRIPTION_PROTOCOL;
-        }
-
-        public static String cannotDirect(int childProtocol) {
-            return "wrong protocol: the simulator speaks " + childProtocol
-                    + " and runs on the directions it was built with; changing them in " + SimDescription.FILE
-                    + " needs " + DIRECTIONS_PROTOCOL;
-        }
-
-        public static String cannotSpindex(int childProtocol) {
-            return "wrong protocol: the simulator speaks " + childProtocol
-                    + " and runs on the spindexer it was built with; changing it in " + SimDescription.FILE
-                    + " needs " + SPINDEXER_PROTOCOL;
-        }
-
-        public static String cannotRename(int childProtocol) {
-            return "wrong protocol: the simulator speaks " + childProtocol
-                    + " and finds each device by the name it was built with; renaming one in the Robot tab needs "
-                    + RENAMED_PROTOCOL;
-        }
-
-        public static String cannotLaunch(int childProtocol) {
-            return "wrong protocol: the simulator speaks " + childProtocol
-                    + " and runs on the flywheels it was built with; changing them in " + SimDescription.FILE
-                    + " needs " + LAUNCHER_PROTOCOL;
-        }
-
-        public static String cannotMount(int childProtocol) {
-            return "wrong protocol: the simulator speaks " + childProtocol
-                    + " and drops each pollen it feeds; launching it from the launcher in " + SimDescription.FILE
-                    + " needs " + LAUNCH_PROTOCOL;
-        }
-
-        public static String cannotDrive(int childProtocol) {
-            return "wrong protocol: the simulator speaks " + childProtocol
-                    + " and drives each wheel the way it was built to; reversing a drive motor in "
-                    + SimDescription.FILE + " needs " + DRIVE_MOTORS_PROTOCOL;
         }
 
         public static String cannotCount(int childProtocol) {
@@ -208,26 +148,6 @@ public final class SimRunStream {
 
     public static final int OLDEST_PROTOCOL_READ = 1;
 
-    public static final int PLACED_PROTOCOL = 3;
-
-    public static final int SEEDED_PROTOCOL = 4;
-
-    public static final int CONSTANTS_PROTOCOL = 6;
-
-    public static final int DESCRIPTION_PROTOCOL = 7;
-
-    public static final int DIRECTIONS_PROTOCOL = 8;
-
-    public static final int SPINDEXER_PROTOCOL = 9;
-
-    public static final int RENAMED_PROTOCOL = 10;
-
-    public static final int LAUNCHER_PROTOCOL = 11;
-
-    public static final int LAUNCH_PROTOCOL = 12;
-
-    public static final int DRIVE_MOTORS_PROTOCOL = 13;
-
     public static final int DEAD_WHEELS_PROTOCOL = 14;
 
     public static final class WrongProtocol extends RuntimeException {
@@ -296,17 +216,14 @@ public final class SimRunStream {
     public static final class Handshake {
         public final int protocol;
 
-        public final String firstContentLine;
-
         public final JsonObject startLine;
 
         public final String outcome;
 
         public final String message;
 
-        private Handshake(int protocol, String firstContentLine, JsonObject startLine, String outcome, String message) {
+        private Handshake(int protocol, JsonObject startLine, String outcome, String message) {
             this.protocol = protocol;
-            this.firstContentLine = firstContentLine;
             this.startLine = startLine;
             this.outcome = outcome;
             this.message = message;
@@ -318,170 +235,10 @@ public final class SimRunStream {
     }
 
     public static Handshake handshake(String firstLine, Pose2d start, Long seed, RobotDescription description) {
-        Constants constants = description.constants();
         int protocol = protocolOf(firstLine);
-        String content = protocol == 1 ? firstLine : null;
-        if (seed != null && protocol < SEEDED_PROTOCOL) {
-            return new Handshake(
-                    protocol,
-                    content,
-                    null,
-                    Outcome.cannotSeed(protocol),
-                    "the simulator in these sources speaks protocol "
-                            + protocol
-                            + " and runs the exact robot on its own; a seed needs protocol "
-                            + SEEDED_PROTOCOL
-                            + ": the sources are older than the server. Pull develop, or clear the seed.");
-        }
-        if (!constants.asBuilt() && protocol < CONSTANTS_PROTOCOL) {
-            return new Handshake(
-                    protocol,
-                    content,
-                    null,
-                    Outcome.cannotTune(protocol),
-                    "the simulator in these sources speaks protocol "
-                            + protocol
-                            + " and runs on the constants it was built with, not the ones in "
-                            + SimDescription.FILE
-                            + " ("
-                            + SimConstants.described(constants)
-                            + "); they need protocol "
-                            + CONSTANTS_PROTOCOL
-                            + ": the sources are older than the server. Pull develop, or put the constants in "
-                            + SimDescription.FILE
-                            + " back as they were built.");
-        }
-        if (!(description.hubAsBuilt() && description.configurationAsBuilt()) && protocol < DESCRIPTION_PROTOCOL) {
-            return new Handshake(
-                    protocol,
-                    content,
-                    null,
-                    Outcome.cannotDescribe(protocol),
-                    "the simulator in these sources speaks protocol "
-                            + protocol
-                            + " and runs on the hub and configuration it was built with, not the ones in "
-                            + SimDescription.FILE
-                            + " ("
-                            + SimDescription.described(description.with(Constants.defaults()))
-                            + "); they need protocol "
-                            + DESCRIPTION_PROTOCOL
-                            + ": the sources are older than the server. Pull develop, or put the hub and configuration in "
-                            + SimDescription.FILE
-                            + " back as they were built.");
-        }
-        if (!description.directionsAsBuilt() && protocol < DIRECTIONS_PROTOCOL) {
-            return new Handshake(
-                    protocol,
-                    content,
-                    null,
-                    Outcome.cannotDirect(protocol),
-                    "the simulator in these sources speaks protocol "
-                            + protocol
-                            + " and runs on the directions it was built with, not the ones in "
-                            + SimDescription.FILE
-                            + " ("
-                            + description.directions()
-                            + "); they need protocol "
-                            + DIRECTIONS_PROTOCOL
-                            + ": the sources are older than the server. Pull develop, or put the directions in "
-                            + SimDescription.FILE
-                            + " back as they were built.");
-        }
-        if (!description.spindexerAsBuilt() && protocol < SPINDEXER_PROTOCOL) {
-            return new Handshake(
-                    protocol,
-                    content,
-                    null,
-                    Outcome.cannotSpindex(protocol),
-                    "the simulator in these sources speaks protocol "
-                            + protocol
-                            + " and runs on the spindexer it was built with, not the one in "
-                            + SimDescription.FILE
-                            + " ("
-                            + SimDescription.described(description)
-                            + "); it needs protocol "
-                            + SPINDEXER_PROTOCOL
-                            + ": the sources are older than the server. Pull develop, or put the spinner's direction"
-                            + " and the spindexer's constants in "
-                            + SimDescription.FILE
-                            + " back as they were built.");
-        }
-        if (!description.configuration().committedUnderTheirOwnNames() && protocol < RENAMED_PROTOCOL) {
-            return new Handshake(
-                    protocol,
-                    content,
-                    null,
-                    Outcome.cannotRename(protocol),
-                    "the simulator in these sources speaks protocol "
-                            + protocol
-                            + " and finds each device by the name it was built with, so it cannot run a robot whose"
-                            + " Robot tab renames "
-                            + SimDescription.renames(description.configuration())
-                            + "; that needs protocol "
-                            + RENAMED_PROTOCOL
-                            + ": the sources are older than the server. Pull develop, or put those names back in the"
-                            + " Robot tab.");
-        }
-        if (!description.launcherAsBuilt() && protocol < LAUNCHER_PROTOCOL) {
-            return new Handshake(
-                    protocol,
-                    content,
-                    null,
-                    Outcome.cannotLaunch(protocol),
-                    "the simulator in these sources speaks protocol "
-                            + protocol
-                            + " and runs on the flywheels it was built with, not the ones in "
-                            + SimDescription.FILE
-                            + " ("
-                            + SimDescription.described(description)
-                            + "); it needs protocol "
-                            + LAUNCHER_PROTOCOL
-                            + ": the sources are older than the server. Pull develop, or put the flywheels' directions"
-                            + " and the launcher's constants in "
-                            + SimDescription.FILE
-                            + " back as they were built.");
-        }
-        if (!description.launchAsBuilt() && protocol < LAUNCH_PROTOCOL) {
-            return new Handshake(
-                    protocol,
-                    content,
-                    null,
-                    Outcome.cannotMount(protocol),
-                    "the simulator in these sources speaks protocol "
-                            + protocol
-                            + " and drops each pollen it feeds, so it cannot launch it from the launcher in "
-                            + SimDescription.FILE
-                            + " ("
-                            + SimDescription.described(description)
-                            + "); that needs protocol "
-                            + LAUNCH_PROTOCOL
-                            + ": the sources are older than the server. Pull develop, or put the launch's constants in "
-                            + SimDescription.FILE
-                            + " back as they were built.");
-        }
-        if (!description.driveMotorsAsBuilt() && protocol < DRIVE_MOTORS_PROTOCOL) {
-            return new Handshake(
-                    protocol,
-                    content,
-                    null,
-                    Outcome.cannotDrive(protocol),
-                    "the simulator in these sources speaks protocol "
-                            + protocol
-                            + " and drives each wheel the way it was built to, not as "
-                            + SimDescription.FILE
-                            + " has it ("
-                            + SimDescription.described(description)
-                            + "); that needs protocol "
-                            + DRIVE_MOTORS_PROTOCOL
-                            + ": the sources are older than the server. Pull develop, or put the drive motors'"
-                            + " directions in "
-                            + SimDescription.FILE
-                            + " back as they were built.");
-        }
         if (protocol < DEAD_WHEELS_PROTOCOL) {
             return new Handshake(
                     protocol,
-                    content,
                     null,
                     Outcome.cannotCount(protocol),
                     "the simulator in these sources speaks protocol "
@@ -492,24 +249,7 @@ public final class SimRunStream {
                             + DEAD_WHEELS_PROTOCOL
                             + ": the sources are older than the server. Pull develop.");
         }
-        if (protocol >= PLACED_PROTOCOL) {
-            return new Handshake(protocol, content, SimDriverStation.startLine(start, seed, description), null, null);
-        }
-        Twist2d fromOrigin = start.minus(StartPoses.ORIGIN);
-        if (Math.hypot(fromOrigin.line.x, fromOrigin.line.y) < 1e-9 && Math.abs(fromOrigin.angle) < 1e-9) {
-            return new Handshake(protocol, content, null, null, null);
-        }
-        return new Handshake(
-                protocol,
-                content,
-                null,
-                Outcome.cannotPlace(protocol),
-                "the simulator in these sources speaks protocol "
-                        + protocol
-                        + " and starts the robot at the origin on its own; placing it elsewhere needs protocol "
-                        + PLACED_PROTOCOL
-                        + ": the sources are older than the server. Pull develop, or place the robot"
-                        + " back at the origin.");
+        return new Handshake(protocol, SimDriverStation.startLine(start, seed, description), null, null);
     }
 
     public static String started() {

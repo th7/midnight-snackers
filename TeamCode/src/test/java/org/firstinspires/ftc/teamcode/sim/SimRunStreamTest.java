@@ -295,19 +295,6 @@ public class SimRunStreamTest {
     }
 
     @Test
-    public void aChildOfThisVersionWaitsToBePlaced() {
-        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.PLACED_PROTOCOL);
-        assertEquals("a seeded child, from protocol 4 on", 4, SimRunStream.SEEDED_PROTOCOL);
-        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.SEEDED_PROTOCOL);
-        assertTrue(SimRunStream.SEEDED_PROTOCOL > SimRunStream.PLACED_PROTOCOL);
-        assertEquals("a version-1 child places itself at the origin", 1, SimRunStream.protocolOf("{\"started\":true}"));
-        assertTrue(SimRunStream.protocolOf("{\"protocol\":" + SimRunStream.PLACED_PROTOCOL + "}")
-                >= SimRunStream.PLACED_PROTOCOL);
-        assertTrue(Outcome.cannotPlace(1).startsWith("wrong protocol"));
-        assertTrue(Outcome.cannotPlace(1).contains("place"));
-    }
-
-    @Test
     public void aVersionOneChildPrintsNoHelloSoItsFirstLineIsContentAndStillReads() {
         assertEquals(1, SimRunStream.OLDEST_PROTOCOL_READ);
         assertEquals("a catalog line comes back as it was", "[]", SimRunStream.afterHello("[]"));
@@ -378,31 +365,9 @@ public class SimRunStreamTest {
 
         assertEquals(SimRunStream.PROTOCOL, handshake.protocol);
         assertFalse(handshake.message, handshake.refused());
-        assertNull("its first line was the hello", handshake.firstContentLine);
         assertEquals(
                 SimDriverStation.startLine(new Pose2d(12, -7, 1.5), 3L, RobotDescription.reginalds()),
                 handshake.startLine);
-    }
-
-    @Test
-    public void aChildFromBeforeTheSeedIsRefusedOneByNameAndToldTheFix() {
-        SimRunStream.Handshake handshake =
-                SimRunStream.handshake(SimRunStream.helloOf(3), StartPoses.ORIGIN, 1L, RobotDescription.reginalds());
-
-        assertTrue(handshake.refused());
-        assertEquals(Outcome.cannotSeed(3), handshake.outcome);
-        assertTrue(handshake.message, handshake.message.contains("protocol " + SimRunStream.SEEDED_PROTOCOL));
-        assertTrue(handshake.message, handshake.message.contains("clear the seed"));
-        assertNull("a refused run is sent nothing", handshake.startLine);
-    }
-
-    @Test
-    public void aVersionOneChildsFirstLineIsContent() {
-        SimRunStream.Handshake handshake = SimRunStream.handshake(
-                "[{\"name\":\"an op mode\"}]", StartPoses.ORIGIN, null, RobotDescription.reginalds());
-
-        assertEquals(1, handshake.protocol);
-        assertEquals("[{\"name\":\"an op mode\"}]", handshake.firstContentLine);
     }
 
     @Test
@@ -424,13 +389,6 @@ public class SimRunStreamTest {
     }
 
     @Test
-    public void aChildThatTakesTheConstantsSpeaksProtocolSix() {
-        assertEquals(6, SimRunStream.CONSTANTS_PROTOCOL);
-        assertTrue(SimRunStream.CONSTANTS_PROTOCOL > SimRunStream.SEEDED_PROTOCOL);
-        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.CONSTANTS_PROTOCOL);
-    }
-
-    @Test
     public void aChildOfThisVersionIsToldTheConstantsTheAdminChanged() {
         SimRunStream.Handshake handshake =
                 SimRunStream.handshake(SimRunStream.hello(), new Pose2d(12, -7, 1.5), 3L, hiccuping(0.25));
@@ -447,34 +405,12 @@ public class SimRunStreamTest {
                 0);
     }
 
-    @Test
-    public void aChildFromBeforeTheConstantsIsRefusedChangedOnesByNameAndToldTheFix() {
-        SimRunStream.Handshake handshake =
-                SimRunStream.handshake(SimRunStream.helloOf(5), StartPoses.ORIGIN, null, hiccuping(0.25));
-
-        assertTrue(handshake.refused());
-        assertEquals(Outcome.cannotTune(5), handshake.outcome);
-        assertTrue(handshake.outcome, handshake.outcome.startsWith("wrong protocol"));
-        assertTrue(handshake.message, handshake.message.contains("protocol " + SimRunStream.CONSTANTS_PROTOCOL));
-        assertTrue(handshake.message, handshake.message.contains("Hiccup chance"));
-        assertTrue(handshake.message, handshake.message.contains("Pull develop"));
-        assertTrue(handshake.message, handshake.message.contains(SimDescription.FILE));
-        assertNull("a refused run is sent nothing", handshake.startLine);
-    }
-
     private static RobotDescription mountedLogoDown() {
         return RobotDescription.of(
                 Configuration.reginalds(),
                 Valid.value(HubMounting.of(Facing.DOWN, Facing.RIGHT)),
                 Constants.defaults(),
                 Directions.reginalds());
-    }
-
-    @Test
-    public void aChildThatTakesTheWholeDescriptionSpeaksProtocolSeven() {
-        assertEquals(7, SimRunStream.DESCRIPTION_PROTOCOL);
-        assertTrue(SimRunStream.DESCRIPTION_PROTOCOL > SimRunStream.CONSTANTS_PROTOCOL);
-        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.DESCRIPTION_PROTOCOL);
     }
 
     @Test
@@ -487,30 +423,8 @@ public class SimRunStreamTest {
                 "DOWN", handshake.startLine.getAsJsonObject("hub").get("logo").getAsString());
     }
 
-    @Test
-    public void aChildFromBeforeTheDescriptionIsRefusedAHubThatDiffersByNameAndToldTheFix() {
-        SimRunStream.Handshake handshake =
-                SimRunStream.handshake(SimRunStream.helloOf(6), StartPoses.ORIGIN, null, mountedLogoDown());
-
-        assertTrue(handshake.refused());
-        assertEquals(Outcome.cannotDescribe(6), handshake.outcome);
-        assertTrue(handshake.outcome, handshake.outcome.startsWith("wrong protocol"));
-        assertTrue(handshake.message, handshake.message.contains("protocol " + SimRunStream.DESCRIPTION_PROTOCOL));
-        assertTrue(handshake.message, handshake.message.contains("hub logo DOWN, USB RIGHT"));
-        assertTrue(handshake.message, handshake.message.contains("Pull develop"));
-        assertTrue(handshake.message, handshake.message.contains(SimDescription.FILE));
-        assertNull("a refused run is sent nothing", handshake.startLine);
-    }
-
     private static RobotDescription intakeReversed() {
         return RobotDescription.reginalds().with(Directions.reginalds().with(Mechanism.INTAKE, true));
-    }
-
-    @Test
-    public void aChildThatTakesTheDirectionsSpeaksProtocolEight() {
-        assertEquals(8, SimRunStream.DIRECTIONS_PROTOCOL);
-        assertTrue(SimRunStream.DIRECTIONS_PROTOCOL > SimRunStream.DESCRIPTION_PROTOCOL);
-        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.DIRECTIONS_PROTOCOL);
     }
 
     @Test
@@ -524,21 +438,6 @@ public class SimRunStreamTest {
                 handshake.startLine.getAsJsonObject("directions").get("intake").getAsString());
     }
 
-    @Test
-    public void aChildFromBeforeTheDirectionsIsRefusedAReversedMechanismByNameAndToldTheFix() {
-        SimRunStream.Handshake handshake =
-                SimRunStream.handshake(SimRunStream.helloOf(7), StartPoses.ORIGIN, null, intakeReversed());
-
-        assertTrue(handshake.refused());
-        assertEquals(Outcome.cannotDirect(7), handshake.outcome);
-        assertTrue(handshake.outcome, handshake.outcome.startsWith("wrong protocol"));
-        assertTrue(handshake.message, handshake.message.contains("protocol " + SimRunStream.DIRECTIONS_PROTOCOL));
-        assertTrue(handshake.message, handshake.message.contains("intake pushes out on positive power"));
-        assertTrue(handshake.message, handshake.message.contains("Pull develop"));
-        assertTrue(handshake.message, handshake.message.contains(SimDescription.FILE));
-        assertNull("a refused run is sent nothing", handshake.startLine);
-    }
-
     private static RobotDescription spinnerReversed() {
         return RobotDescription.reginalds().with(Directions.reginalds().with(Mechanism.SPINNER, true));
     }
@@ -546,13 +445,6 @@ public class SimRunStreamTest {
     private static RobotDescription quickerRamp() {
         return RobotDescription.reginalds()
                 .with(Valid.value(Constants.of(java.util.Map.of(Constant.RAMP_SECONDS_PER_60_DEGREES, 0.1))));
-    }
-
-    @Test
-    public void aChildThatTakesTheSpindexerSpeaksProtocolNine() {
-        assertEquals(9, SimRunStream.SPINDEXER_PROTOCOL);
-        assertTrue(SimRunStream.SPINDEXER_PROTOCOL > SimRunStream.DIRECTIONS_PROTOCOL);
-        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.SPINDEXER_PROTOCOL);
     }
 
     @Test
@@ -569,22 +461,6 @@ public class SimRunStreamTest {
         assertFalse(quicker.message, quicker.refused());
     }
 
-    @Test
-    public void aChildFromBeforeTheSpindexerIsRefusedASpindexerThatDiffersByNameAndToldTheFix() {
-        for (RobotDescription differs : java.util.List.of(spinnerReversed(), quickerRamp())) {
-            SimRunStream.Handshake handshake =
-                    SimRunStream.handshake(SimRunStream.helloOf(8), StartPoses.ORIGIN, null, differs);
-
-            assertTrue(handshake.refused());
-            assertEquals(Outcome.cannotSpindex(8), handshake.outcome);
-            assertTrue(handshake.outcome, handshake.outcome.startsWith("wrong protocol"));
-            assertTrue(handshake.message, handshake.message.contains("protocol " + SimRunStream.SPINDEXER_PROTOCOL));
-            assertTrue(handshake.message, handshake.message.contains(SimDescription.described(differs)));
-            assertTrue(handshake.message, handshake.message.contains("Pull develop"));
-            assertNull("a refused run is sent nothing", handshake.startLine);
-        }
-    }
-
     private static RobotDescription intakeRenamed() {
         return Valid.value(Overrides.asked(
                         RobotDescription.reginalds(),
@@ -597,13 +473,6 @@ public class SimRunStreamTest {
                         RobotDescription.reginalds(),
                         List.of(new Overrides.Kept.Known(new Overrides.Edit.Wired("intake", EncoderReads.NOTHING)))))
                 .description();
-    }
-
-    @Test
-    public void aChildThatTakesRenamedDevicesSpeaksProtocolTen() {
-        assertEquals(10, SimRunStream.RENAMED_PROTOCOL);
-        assertTrue(SimRunStream.RENAMED_PROTOCOL > SimRunStream.SPINDEXER_PROTOCOL);
-        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.RENAMED_PROTOCOL);
     }
 
     @Test
@@ -623,20 +492,6 @@ public class SimRunStreamTest {
                         .getAsString());
     }
 
-    @Test
-    public void aChildFromBeforeRenamedDevicesIsRefusedARenamedDeviceByNameAndToldTheFix() {
-        SimRunStream.Handshake handshake =
-                SimRunStream.handshake(SimRunStream.helloOf(9), StartPoses.ORIGIN, null, intakeRenamed());
-
-        assertTrue(handshake.refused());
-        assertEquals(Outcome.cannotRename(9), handshake.outcome);
-        assertTrue(handshake.outcome, handshake.outcome.startsWith("wrong protocol"));
-        assertTrue(handshake.message, handshake.message.contains("protocol " + SimRunStream.RENAMED_PROTOCOL));
-        assertTrue(handshake.message, handshake.message.contains("intake as intakeMotor"));
-        assertTrue(handshake.message, handshake.message.contains("Pull develop"));
-        assertNull("a refused run is sent nothing", handshake.startLine);
-    }
-
     private static RobotDescription frontFlywheelReversed() {
         return RobotDescription.reginalds().with(Directions.reginalds().with(Mechanism.FLYWHEEL_FRONT, true));
     }
@@ -645,13 +500,6 @@ public class SimRunStreamTest {
         return RobotDescription.reginalds()
                 .with(Valid.value(
                         Constants.of(java.util.Map.of(Constant.FLYWHEEL_BACK_KA_VOLT_SECONDS_SQUARED_PER_TICK, 0.02))));
-    }
-
-    @Test
-    public void aChildThatTakesTheLaunchersFlywheelsSpeaksProtocolEleven() {
-        assertEquals(11, SimRunStream.LAUNCHER_PROTOCOL);
-        assertTrue(SimRunStream.LAUNCHER_PROTOCOL > SimRunStream.RENAMED_PROTOCOL);
-        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.LAUNCHER_PROTOCOL);
     }
 
     @Test
@@ -671,32 +519,9 @@ public class SimRunStreamTest {
         assertFalse(heavier.message, heavier.refused());
     }
 
-    @Test
-    public void aChildFromBeforeTheFlywheelsIsRefusedALauncherThatDiffersByNameAndToldTheFix() {
-        for (RobotDescription differs : List.of(frontFlywheelReversed(), heavierBackFlywheel())) {
-            SimRunStream.Handshake handshake =
-                    SimRunStream.handshake(SimRunStream.helloOf(10), StartPoses.ORIGIN, null, differs);
-
-            assertTrue(handshake.refused());
-            assertEquals(Outcome.cannotLaunch(10), handshake.outcome);
-            assertTrue(handshake.outcome, handshake.outcome.startsWith("wrong protocol"));
-            assertTrue(handshake.message, handshake.message.contains("protocol " + SimRunStream.LAUNCHER_PROTOCOL));
-            assertTrue(handshake.message, handshake.message.contains(SimDescription.described(differs)));
-            assertTrue(handshake.message, handshake.message.contains("Pull develop"));
-            assertNull("a refused run is sent nothing", handshake.startLine);
-        }
-    }
-
     private static RobotDescription steeperLaunch() {
         return RobotDescription.reginalds()
                 .with(Valid.value(Constants.of(java.util.Map.of(Constant.LAUNCHER_PITCH_DEGREES, 75.0))));
-    }
-
-    @Test
-    public void aChildThatLaunchesSpeaksProtocolTwelve() {
-        assertEquals(12, SimRunStream.LAUNCH_PROTOCOL);
-        assertTrue(SimRunStream.LAUNCH_PROTOCOL > SimRunStream.LAUNCHER_PROTOCOL);
-        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.LAUNCH_PROTOCOL);
     }
 
     @Test
@@ -715,29 +540,8 @@ public class SimRunStreamTest {
                 0);
     }
 
-    @Test
-    public void aChildFromBeforeTheLaunchIsRefusedAMountingThatDiffersByNameAndToldTheFix() {
-        SimRunStream.Handshake handshake =
-                SimRunStream.handshake(SimRunStream.helloOf(11), StartPoses.ORIGIN, null, steeperLaunch());
-
-        assertTrue(handshake.refused());
-        assertEquals(Outcome.cannotMount(11), handshake.outcome);
-        assertTrue(handshake.outcome, handshake.outcome.startsWith("wrong protocol"));
-        assertTrue(handshake.message, handshake.message.contains("protocol " + SimRunStream.LAUNCH_PROTOCOL));
-        assertTrue(handshake.message, handshake.message.contains(SimDescription.described(steeperLaunch())));
-        assertTrue(handshake.message, handshake.message.contains("Pull develop"));
-        assertNull("a refused run is sent nothing", handshake.startLine);
-    }
-
     private static RobotDescription leftFrontReversed() {
         return RobotDescription.reginalds().with(Directions.reginalds().with(Mechanism.LEFT_FRONT, true));
-    }
-
-    @Test
-    public void aChildThatTakesTheDriveMotorsDirectionsSpeaksProtocolThirteen() {
-        assertEquals(13, SimRunStream.DRIVE_MOTORS_PROTOCOL);
-        assertTrue(SimRunStream.DRIVE_MOTORS_PROTOCOL > SimRunStream.LAUNCH_PROTOCOL);
-        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.DRIVE_MOTORS_PROTOCOL);
     }
 
     @Test
@@ -751,20 +555,6 @@ public class SimRunStreamTest {
                 handshake.startLine.getAsJsonObject("directions").toString());
     }
 
-    @Test
-    public void aChildFromBeforeTheDriveMotorsDirectionsIsRefusedAReversedDriveMotorByNameAndToldTheFix() {
-        SimRunStream.Handshake handshake =
-                SimRunStream.handshake(SimRunStream.helloOf(12), StartPoses.ORIGIN, null, leftFrontReversed());
-
-        assertTrue(handshake.refused());
-        assertEquals(Outcome.cannotDrive(12), handshake.outcome);
-        assertTrue(handshake.outcome, handshake.outcome.startsWith("wrong protocol"));
-        assertTrue(handshake.message, handshake.message.contains("protocol " + SimRunStream.DRIVE_MOTORS_PROTOCOL));
-        assertTrue(handshake.message, handshake.message.contains("left_front drives forward on positive power"));
-        assertTrue(handshake.message, handshake.message.contains("Pull develop"));
-        assertNull("a refused run is sent nothing", handshake.startLine);
-    }
-
     private static RobotDescription parallelDeadWheelReversed() {
         return RobotDescription.reginalds().with(Directions.reginalds().with(Mechanism.PARALLEL_DEAD_WHEEL, true));
     }
@@ -772,7 +562,6 @@ public class SimRunStreamTest {
     @Test
     public void aChildThatDrivesAndCountsReginaldsWheelsAsBuiltSpeaksProtocolFourteen() {
         assertEquals(14, SimRunStream.DEAD_WHEELS_PROTOCOL);
-        assertTrue(SimRunStream.DEAD_WHEELS_PROTOCOL > SimRunStream.DRIVE_MOTORS_PROTOCOL);
         assertTrue(SimRunStream.PROTOCOL >= SimRunStream.DEAD_WHEELS_PROTOCOL);
     }
 
@@ -788,19 +577,39 @@ public class SimRunStreamTest {
     }
 
     @Test
-    public void aChildFromBeforeReginaldsWheelsAsBuiltIsRefusedEvenAsBuiltByNameAndToldTheFix() {
+    public void aChildFromBeforeReginaldsWheelsAsBuiltIsRefusedWhateverItIsAskedToRunByNameAndToldTheFix() {
         for (int older = SimRunStream.OLDEST_PROTOCOL_READ; older < SimRunStream.DEAD_WHEELS_PROTOCOL; older++) {
-            SimRunStream.Handshake handshake = SimRunStream.handshake(
-                    SimRunStream.helloOf(older), StartPoses.ORIGIN, null, RobotDescription.reginalds());
+            for (RobotDescription description : List.of(
+                    RobotDescription.reginalds(),
+                    hiccuping(0.25),
+                    mountedLogoDown(),
+                    intakeReversed(),
+                    intakeRenamed(),
+                    steeperLaunch(),
+                    leftFrontReversed())) {
+                SimRunStream.Handshake handshake =
+                        SimRunStream.handshake(SimRunStream.helloOf(older), new Pose2d(12, -7, 1.5), 3L, description);
 
-            assertTrue("protocol " + older, handshake.refused());
-            assertEquals(Outcome.cannotCount(older), handshake.outcome);
-            assertTrue(handshake.outcome, handshake.outcome.startsWith("wrong protocol"));
-            assertTrue(handshake.message, handshake.message.contains("protocol " + older));
-            assertTrue(handshake.message, handshake.message.contains("protocol " + SimRunStream.DEAD_WHEELS_PROTOCOL));
-            assertTrue(handshake.message, handshake.message.contains("dead wheels"));
-            assertTrue(handshake.message, handshake.message.contains("Pull develop"));
-            assertNull("a refused run is sent nothing", handshake.startLine);
+                assertEquals("protocol " + older, Outcome.cannotCount(older), handshake.outcome);
+                assertTrue(handshake.outcome, handshake.outcome.startsWith("wrong protocol"));
+                assertTrue(handshake.message, handshake.message.contains("protocol " + older));
+                assertTrue(
+                        handshake.message, handshake.message.contains("protocol " + SimRunStream.DEAD_WHEELS_PROTOCOL));
+                assertTrue(handshake.message, handshake.message.contains("dead wheels"));
+                assertTrue(handshake.message, handshake.message.contains("Pull develop"));
+                assertNull("a refused run is sent nothing", handshake.startLine);
+            }
         }
+    }
+
+    @Test
+    public void aVersionOneChildWhoseFirstLineIsContentIsRefusedAsProtocolOne() {
+        SimRunStream.Handshake handshake =
+                SimRunStream.handshake("{\"started\":true}", new Pose2d(12, -7, 1.5), 3L, RobotDescription.reginalds());
+
+        assertEquals(Outcome.cannotCount(1), handshake.outcome);
+        assertTrue(handshake.message, handshake.message.contains("protocol 1,"));
+        assertTrue(handshake.message, handshake.message.contains("Pull develop"));
+        assertNull("a refused run is sent nothing", handshake.startLine);
     }
 }

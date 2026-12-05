@@ -1354,4 +1354,19 @@ public class SimBenchTest {
         assertFalse("a refused child is told nothing", aStartLineIsIn(child));
         assertNull(bench.current());
     }
+
+    @Test
+    public void aVersionOneChildThatPrintsNoHelloIsRefusedARunAsProtocolOne() throws Exception {
+        FakeChild child = FakeChild.thatSays(
+                SimRunStream.started(), aTickLine(), SimRunStream.finished(SimRunStream.Outcome.done()));
+        bench = benchOverAChild(child);
+
+        SimBench.Run refused =
+                await(bench.start(bench.catalog().find("Count to three").get(), "ada", SimBench.Mode.FREE_PLAY));
+
+        assertEquals(SimRunStream.Outcome.cannotCount(1), refused.outcome());
+        assertTrue(refused.message(), refused.message().contains("Pull develop"));
+        assertEquals(0, refused.ticks().size());
+        assertFalse("a refused child is told nothing", aStartLineIsIn(child));
+    }
 }

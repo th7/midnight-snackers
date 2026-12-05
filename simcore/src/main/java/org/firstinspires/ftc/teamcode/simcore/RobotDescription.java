@@ -61,50 +61,6 @@ public final class RobotDescription {
         return directions.asBuilt();
     }
 
-    public boolean driveMotorsAsBuilt() {
-        for (Wheel wheel : Wheel.values()) {
-            if (directions.reversed(wheel.mechanism())) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    public boolean spindexerAsBuilt() {
-        if (directions.reversed(Mechanism.SPINNER)) {
-            return false;
-        }
-        for (Constant changed : constants.changed().keySet()) {
-            if (changed.group() == Constant.Group.SPINDEXER) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    public boolean launcherAsBuilt() {
-        for (Flywheels.Side side : Flywheels.Side.values()) {
-            if (directions.reversed(side.mechanism())) {
-                return false;
-            }
-        }
-        for (Constant changed : constants.changed().keySet()) {
-            if (changed.group() == Constant.Group.LAUNCHER) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    public boolean launchAsBuilt() {
-        for (Constant changed : constants.changed().keySet()) {
-            if (changed.group() == Constant.Group.LAUNCH) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     public Checked<Launch> launch() {
         return flywheels()
                 .map(wheels -> new Launch(
