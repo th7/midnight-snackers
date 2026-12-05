@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.Locale;
 
 public enum ArmDirection {
-    RAISES("Positive power raises the arm."),
-    LOWERS("Positive power lowers the arm.");
+    RAISES("Positive power raises the arm, with the motor's direction left forward."),
+    LOWERS("Positive power lowers the arm, with the motor's direction left forward.");
 
     private final String says;
 
