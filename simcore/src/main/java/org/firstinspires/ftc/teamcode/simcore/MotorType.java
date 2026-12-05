@@ -4,7 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public enum MotorType {
-    ULTRAPLANETARY_HD_HEX("REV Robotics UltraPlanetary HD Hex Motor", Turning.CLOCKWISE, 560, 300);
+    ULTRAPLANETARY_HD_HEX("REV Robotics UltraPlanetary HD Hex Motor", Turning.CLOCKWISE, 560, 300),
+    CORE_HEX("REV Robotics Core Hex Motor", Turning.COUNTERCLOCKWISE, 288, 137);
 
     private static final double ACHIEVABLE_SHARE = 0.85;
     private static final double SECONDS_A_MINUTE = 60;

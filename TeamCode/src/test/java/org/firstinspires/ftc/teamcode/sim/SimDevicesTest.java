@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 
+import com.qualcomm.hardware.motors.RevRoboticsCoreHexMotor;
 import com.qualcomm.hardware.motors.RevRoboticsUltraPlanetaryHdHexMotor;
 import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
 import com.qualcomm.robotcore.hardware.CRServo;
@@ -141,6 +142,18 @@ public class SimDevicesTest {
         assertEquals(Rotation.CW, declared.orientation());
         assertEquals(
                 Turning.CLOCKWISE, org.firstinspires.ftc.teamcode.simcore.MotorType.ULTRAPLANETARY_HD_HEX.declared());
+    }
+
+    @Test
+    public void theSdkDeclaresTheCoreHexCounterclockwiseAtTheCountsAndSpeedTheCoreSays() {
+        MotorType declared = RevRoboticsCoreHexMotor.class.getAnnotation(MotorType.class);
+
+        assertEquals(Rotation.CCW, declared.orientation());
+        assertEquals(Turning.COUNTERCLOCKWISE, org.firstinspires.ftc.teamcode.simcore.MotorType.CORE_HEX.declared());
+        MotorConfigurationType type = SimDevices.sdkType(org.firstinspires.ftc.teamcode.simcore.MotorType.CORE_HEX);
+        assertEquals("REV Robotics Core Hex Motor", type.getName());
+        assertEquals(288, type.getTicksPerRev(), 0);
+        assertEquals(137, type.getMaxRPM(), 0);
     }
 
     @Test

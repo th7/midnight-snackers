@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.sim;
 
 import com.acmerobotics.roadrunner.ftc.LazyImu;
+import com.qualcomm.hardware.motors.RevRoboticsCoreHexMotor;
 import com.qualcomm.hardware.motors.RevRoboticsUltraPlanetaryHdHexMotor;
 import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
 import com.qualcomm.robotcore.hardware.CRServoImplEx;
@@ -108,6 +109,8 @@ public final class SimDevices {
         switch (type) {
             case ULTRAPLANETARY_HD_HEX:
                 return RevRoboticsUltraPlanetaryHdHexMotor.class;
+            case CORE_HEX:
+                return RevRoboticsCoreHexMotor.class;
         }
         throw new IllegalArgumentException("the simulator knows no SDK class for " + type.label());
     }
