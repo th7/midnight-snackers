@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.firstinspires.ftc.teamcode.sim.SimDriverStation.State;
 import org.firstinspires.ftc.teamcode.simcore.Flywheels;
 import org.firstinspires.ftc.teamcode.simcore.Handover;
@@ -171,6 +172,7 @@ public final class SimRecording implements SimReplayPage.Source {
     private final List<Tick> ticks = new ArrayList<>();
     private String outcome = null;
     private String madeOn = SimDescription.described(RobotDescription.reginalds());
+    private Optional<SimDriverStation.Placement.OnARig> rig = Optional.empty();
 
     public SimRecording(String name) {
         this(name, SimCatalog.AUTO);
@@ -204,6 +206,15 @@ public final class SimRecording implements SimReplayPage.Source {
     @Override
     public synchronized String madeOn() {
         return madeOn;
+    }
+
+    public synchronized void onARig(SimDriverStation.Placement.OnARig placed) {
+        rig = Optional.of(placed);
+    }
+
+    @Override
+    public synchronized Optional<SimDriverStation.Placement.OnARig> rig() {
+        return rig;
     }
 
     @Override

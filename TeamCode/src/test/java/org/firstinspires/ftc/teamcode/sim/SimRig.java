@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
 import org.firstinspires.ftc.teamcode.fakes.FakeDashboard;
 import org.firstinspires.ftc.teamcode.fakes.FakeDcMotorEx;
@@ -45,19 +46,15 @@ public final class SimRig implements SimWorld {
     private final FakeVoltageSensor battery = new FakeVoltageSensor(RigWorld.BATTERY_VOLTS);
     private final FakeDashboard dashboard = new FakeDashboard();
     private final List<String> idledSinceTheLastTick = new ArrayList<>();
-    private final String madeOn;
+    private final SimDriverStation.Placement.OnARig placed;
     private RigWorld world;
     private long nanos = 0;
 
-    public SimRig(Rig rig, Consumer<String> said) {
-        this(rig, said, "a rig");
-    }
-
-    public SimRig(Rig rig, Consumer<String> said, String madeOn) {
+    public SimRig(SimDriverStation.Placement.OnARig placed, Consumer<String> said) {
         this.said = said;
-        this.madeOn = madeOn;
-        this.world = RigWorld.of(rig);
-        for (Rig.Mechanism mechanism : rig.mechanisms()) {
+        this.placed = placed;
+        this.world = RigWorld.of(placed.rig());
+        for (Rig.Mechanism mechanism : placed.rig().mechanisms()) {
             if (mechanism instanceof Rig.ArmMechanism arm) {
                 FakeDcMotorEx motor =
                         new FakeDcMotorEx(SimDevices.sdkType(arm.arm().motor().configuredAs()));
@@ -112,7 +109,12 @@ public final class SimRig implements SimWorld {
 
     @Override
     public String madeOn() {
-        return madeOn;
+        return "rig " + placed.name().name();
+    }
+
+    @Override
+    public Optional<SimDriverStation.Placement.OnARig> rig() {
+        return Optional.of(placed);
     }
 
     private Map<DeviceName, RigWorld.Asked> asked() {

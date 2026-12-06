@@ -171,6 +171,11 @@ public final class RunCost {
             public String madeOn() {
                 return recording.madeOn();
             }
+
+            @Override
+            public java.util.Optional<SimDriverStation.Placement.OnARig> rig() {
+                return java.util.Optional.empty();
+            }
         };
     }
 

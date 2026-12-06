@@ -135,8 +135,7 @@ public final class SimChild {
     private static SimWorld worldFor(SimDriverStation.Placement placement) {
         if (placement instanceof SimDriverStation.Placement.OnARig onARig) {
             System.err.println("Rig: " + onARig.name().name());
-            return new SimRig(
-                    onARig.rig(), System.err::println, "rig " + onARig.name().name());
+            return new SimRig(onARig, System.err::println);
         }
         SimDriverStation.Placement.OnTheField onTheField = (SimDriverStation.Placement.OnTheField) placement;
         SimRobot sim = robotFor(onTheField.seed(), onTheField.description());

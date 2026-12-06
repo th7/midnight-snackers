@@ -400,6 +400,11 @@ public class SimReplayPageTest {
             public String madeOn() {
                 return "as built";
             }
+
+            @Override
+            public java.util.Optional<SimDriverStation.Placement.OnARig> rig() {
+                return java.util.Optional.empty();
+            }
         };
 
         assertEquals(SimReplayPage.written(recording), SimReplayPage.written(fromTheChild));
@@ -439,6 +444,11 @@ public class SimReplayPageTest {
             @Override
             public String madeOn() {
                 return "as built";
+            }
+
+            @Override
+            public java.util.Optional<SimDriverStation.Placement.OnARig> rig() {
+                return java.util.Optional.empty();
             }
         };
 

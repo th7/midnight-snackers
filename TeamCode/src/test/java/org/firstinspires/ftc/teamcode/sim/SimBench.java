@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Optional;
 import org.firstinspires.ftc.teamcode.sim.TinyHttpServer.Request;
 import org.firstinspires.ftc.teamcode.sim.TinyHttpServer.Response;
+import org.firstinspires.ftc.teamcode.simcore.Checked;
 import org.firstinspires.ftc.teamcode.simcore.Field;
 import org.firstinspires.ftc.teamcode.simcore.Moment;
 import org.firstinspires.ftc.teamcode.simcore.RobotDescription;
@@ -182,7 +183,7 @@ public final class SimBench {
 
         public final String startedBy;
 
-        public final Pose2d start;
+        public final SimDriverStation.Placement placement;
 
         public final Long seed;
 
@@ -210,17 +211,18 @@ public final class SimBench {
                 int id,
                 SimCatalog.Entry entry,
                 String startedBy,
-                Pose2d start,
-                Long seed,
-                RobotDescription description,
+                SimDriverStation.Placement placement,
                 Mode mode,
                 Begin begin) {
             this.id = id;
             this.entry = entry;
             this.startedBy = startedBy;
-            this.start = start;
-            this.seed = seed;
-            this.description = description;
+            this.placement = placement;
+            this.seed =
+                    placement instanceof SimDriverStation.Placement.OnTheField onTheField ? onTheField.seed() : null;
+            this.description = placement instanceof SimDriverStation.Placement.OnTheField onTheField
+                    ? onTheField.description()
+                    : RobotDescription.reginalds();
             this.mode = mode;
             this.view = begin.view(asked);
         }
@@ -363,6 +365,7 @@ public final class SimBench {
             item.add("seed", StartPoses.seedToJson(seed));
             item.add("constants", SimConstants.changed(description.constants()));
             item.addProperty("description", madeOn());
+            item.addProperty("rig", rig().map(onARig -> onARig.name().name()).orElse(null));
             item.addProperty("phase", phase);
             item.addProperty("loops", ticks.size());
             item.addProperty("seconds", seconds());
@@ -389,7 +392,7 @@ public final class SimBench {
          */
         @Override
         public JsonElement match() {
-            if (mode == Mode.FREE_PLAY) {
+            if (mode == Mode.FREE_PLAY || rig().isPresent()) {
                 return JsonNull.INSTANCE;
             }
             Field.AllianceArea area = Valid.value(SimPlacement.FIELD.allianceArea(entry.drivenFrom()));
@@ -445,7 +448,15 @@ public final class SimBench {
 
         @Override
         public String madeOn() {
-            return SimDescription.described(description);
+            return rig().map(onARig -> "rig " + onARig.name().name())
+                    .orElseGet(() -> SimDescription.described(description));
+        }
+
+        @Override
+        public Optional<SimDriverStation.Placement.OnARig> rig() {
+            return placement instanceof SimDriverStation.Placement.OnARig onARig
+                    ? Optional.of(onARig)
+                    : Optional.empty();
         }
 
         @Override
@@ -618,8 +629,12 @@ public final class SimBench {
                 .route(
                         "POST",
                         "/run",
-                        (request, params) ->
-                                run(request.query("opmode"), request.query("mode"), request.query("begin"), startedBy))
+                        (request, params) -> run(
+                                request.query("opmode"),
+                                request.query("mode"),
+                                request.query("begin"),
+                                request.query("rig"),
+                                startedBy))
                 .route("GET", "/robot", (request, params) -> overrides.listing())
                 .route("PUT", "/robot", (request, params) -> overrides.save(request.body))
                 .route("GET", "/rigs", (request, params) -> rigs.listing())
@@ -781,7 +796,7 @@ public final class SimBench {
         return Response.html(SimReplayPage.live(run, ASSETS_FROM_A_RUN, run.viewWaitedFor()));
     }
 
-    private Response run(String opMode, String modeWord, String beginWord, String startedBy) {
+    private Response run(String opMode, String modeWord, String beginWord, String rigName, String startedBy) {
         Optional<Mode> mode = modeWord == null ? Optional.of(Mode.FREE_PLAY) : Mode.called(modeWord);
         if (mode.isEmpty()) {
             return Response.error(
@@ -810,7 +825,15 @@ public final class SimBench {
         if (entry.isEmpty()) {
             return Response.error(404, "no runnable op mode named " + opMode);
         }
-        Run run = start(entry.get(), startedBy, mode.get(), begin.get());
+        Optional<SimDriverStation.Placement> placement = Optional.empty();
+        if (rigName != null) {
+            Checked<SimDriverStation.Placement.OnARig> onARig = rigs.placing(rigName);
+            if (onARig instanceof Checked.Rejected<SimDriverStation.Placement.OnARig> refused) {
+                return rigs.refusedToRun(rigName, refused.rule());
+            }
+            placement = Optional.of(Valid.value(onARig));
+        }
+        Run run = start(entry.get(), startedBy, mode.get(), begin.get(), placement);
         if (run == null) {
             Run current = current();
             return Response.error(
@@ -850,7 +873,16 @@ public final class SimBench {
         return start(entry, startedBy, mode, Begin.AT_ONCE);
     }
 
-    public synchronized Run start(SimCatalog.Entry entry, String startedBy, Mode mode, Begin begin) {
+    public Run start(SimCatalog.Entry entry, String startedBy, Mode mode, Begin begin) {
+        return start(entry, startedBy, mode, begin, Optional.empty());
+    }
+
+    private synchronized Run start(
+            SimCatalog.Entry entry,
+            String startedBy,
+            Mode mode,
+            Begin begin,
+            Optional<SimDriverStation.Placement> placement) {
         if (current() != null) {
             return null;
         }
@@ -858,9 +890,8 @@ public final class SimBench {
                 runs.size() + 1,
                 entry,
                 startedBy,
-                startPoses.get(entry.name),
-                startPoses.seed(entry.name),
-                overrides.description(),
+                placement.orElseGet(() -> new SimDriverStation.Placement.OnTheField(
+                        startPoses.get(entry.name), startPoses.seed(entry.name), overrides.description())),
                 mode,
                 begin);
         runs.add(run);
@@ -928,7 +959,7 @@ public final class SimBench {
                     first = false;
                     SimRunStream.Handshake handshake;
                     try {
-                        handshake = SimRunStream.handshake(line, run.start, run.seed, run.description);
+                        handshake = SimRunStream.handshake(line, run.placement);
                     } catch (SimRunStream.WrongProtocol e) {
                         run.finish(SimRunStream.Outcome.wrongProtocol(e.childProtocol), e.getMessage());
                         child.kill();

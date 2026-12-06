@@ -461,6 +461,11 @@ public class SimRobot implements SimWorld {
     }
 
     @Override
+    public Optional<SimDriverStation.Placement.OnARig> rig() {
+        return Optional.empty();
+    }
+
+    @Override
     public void wire(com.qualcomm.robotcore.eventloop.opmode.OpMode opMode) {
         opMode.hardwareMap = devices.hardwareMap();
         if (opMode instanceof OpMode reginalds) {

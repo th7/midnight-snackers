@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.firstinspires.ftc.teamcode.simcore.ArmStop;
 import org.firstinspires.ftc.teamcode.simcore.Rig;
+import org.firstinspires.ftc.teamcode.simcore.RigName;
 import org.firstinspires.ftc.teamcode.simcore.RigWorld;
 import org.junit.Rule;
 import org.junit.Test;
@@ -65,7 +66,8 @@ public class SimRigTest {
     }
 
     private List<SimRecording.Tick> run(Rig rig, OpMode opMode, double seconds) {
-        SimRig sim = new SimRig(rig, said::add);
+        SimRig sim =
+                new SimRig(new SimDriverStation.Placement.OnARig(Valid.value(RigName.of("arm-test")), rig), said::add);
         return SimRunner.record(
                         new SimRecording("PowersTheArm", SimCatalog.TELEOP),
                         opMode,

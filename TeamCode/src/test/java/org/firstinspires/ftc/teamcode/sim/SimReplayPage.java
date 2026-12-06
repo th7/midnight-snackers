@@ -35,6 +35,8 @@ public final class SimReplayPage {
 
         /** What differed from the robot as built when the run was made, or "as built". */
         String madeOn();
+
+        Optional<SimDriverStation.Placement.OnARig> rig();
     }
 
     private static final String TEMPLATE = "replay.html";

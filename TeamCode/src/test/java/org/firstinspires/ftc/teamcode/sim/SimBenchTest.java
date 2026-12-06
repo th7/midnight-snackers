@@ -153,9 +153,7 @@ public class SimBenchTest {
                 1,
                 bench.catalog().find("Count to three").get(),
                 "ada",
-                null,
-                null,
-                RobotDescription.reginalds(),
+                new SimDriverStation.Placement.OnTheField(StartPoses.ORIGIN, null, RobotDescription.reginalds()),
                 SimBench.Mode.FREE_PLAY,
                 SimBench.Begin.AT_ONCE);
         CountDownLatch asking = new CountDownLatch(1);
@@ -351,6 +349,46 @@ public class SimBenchTest {
                 "the exact robot is a start line with no seed at all",
                 theStartLineIn(child).has("seed"));
         assertTrue(bench.status(), bench.status().contains("\"seed\":null"));
+    }
+
+    @Test
+    public void aRunAskedForOnARigIsPlacedOnThatRigAsSavedWhenItStartsAndSaysSo() throws Exception {
+        FakeChild child = aChildSpeaking(SimRunStream.PROTOCOL);
+        bench = benchOverAChild(child);
+        assertEquals(200, routes().handle(post("/rigs?name=arm-test", "")).status);
+        assertEquals(200, routes().handle(post("/rigs/arm-test/mechanisms?kind=arm", "")).status);
+        JsonObject saved = json(new String(
+                Files.readAllBytes(outputDir().resolve("rigs").resolve("arm-test.json")),
+                java.nio.charset.StandardCharsets.UTF_8));
+
+        Response started = routes().handle(post("/run?opmode=" + encode("Count to three") + "&rig=arm-test", ""));
+        assertEquals(started.body, 200, started.status);
+        SimBench.Run run = await(bench.find(json(started.body).get("id").getAsString()));
+
+        assertEquals("done", run.outcome());
+        JsonObject told = theRigLineIn(child);
+        assertEquals("arm-test", told.get("rigName").getAsString());
+        assertEquals(saved, told.getAsJsonObject("rig"));
+        assertEquals("rig arm-test", run.madeOn());
+        assertTrue(bench.status(), bench.status().contains("\"rig\":\"arm-test\""));
+    }
+
+    @Test
+    public void aRunOnARigThatIsNotThereOrThatIsRefusedIsNotStartedAndSaysWhy() throws Exception {
+        bench = benchOverAChild(aChildSpeaking(SimRunStream.PROTOCOL));
+        Files.createDirectories(outputDir().resolve("rigs"));
+        Files.write(
+                outputDir().resolve("rigs").resolve("newer.json"),
+                "{\"format\":99,\"mechanisms\":[]}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        Response missing = routes().handle(post("/run?opmode=" + encode("Count to three") + "&rig=nope", ""));
+        Response newer = routes().handle(post("/run?opmode=" + encode("Count to three") + "&rig=newer", ""));
+
+        assertEquals(missing.body, 404, missing.status);
+        assertEquals(newer.body, 400, newer.status);
+        assertTrue(newer.body, json(newer.body).get("rule").getAsString().contains("99"));
+        assertNull("no run was started", bench.current());
+        assertEquals("[]", json(bench.status()).getAsJsonArray("runs").toString());
     }
 
     private static RobotDescription hiccuping(double chancePerLoop) {
@@ -895,6 +933,16 @@ public class SimBenchTest {
     private static String aTickLine() {
         return SimRunStream.tick(SimRecording.Tick.at(0.02, StartPoses.ORIGIN, "", new double[] {0, 0, 0, 0}, List.of())
                 .tick());
+    }
+
+    private static com.google.gson.JsonObject theRigLineIn(FakeChild child) {
+        for (String told : child.whatItWasTold()) {
+            com.google.gson.JsonObject line = json(told);
+            if (line.has("rig")) {
+                return line;
+            }
+        }
+        throw new AssertionError("the child was never placed on a rig; it was told " + child.whatItWasTold());
     }
 
     private static boolean aStartLineIsIn(FakeChild child) {

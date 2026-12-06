@@ -159,6 +159,7 @@ public final class SimRunner {
             Meter meter) {
         Budget budget = Valid.value(Budget.of(seconds));
         recording.madeOn(sim.madeOn());
+        sim.rig().ifPresent(recording::onARig);
         try {
             Ending ending = loopUntilDone(opMode, sim, budget, recording, driverStation, pace, meter);
             recording.finish(outcomeOf(ending, seconds));

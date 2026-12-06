@@ -178,6 +178,14 @@ final class SimRigs {
         return deleted(file);
     }
 
+    synchronized Checked<SimDriverStation.Placement.OnARig> placing(String name) {
+        return RigName.of(name).then(named -> rig(name).map(rig -> new SimDriverStation.Placement.OnARig(named, rig)));
+    }
+
+    Response refusedToRun(String name, String rule) {
+        return refused(missing(name) ? 404 : 400, rule);
+    }
+
     private boolean missing(String name) {
         Checked<RigName> named = RigName.of(name);
         return named instanceof Checked.Ok<RigName> ok && !store.isFile(fileOf(ok.value()));
