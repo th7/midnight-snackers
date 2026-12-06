@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import com.qualcomm.robotcore.exception.TargetPositionNotSetException;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import java.util.List;
 import org.firstinspires.ftc.teamcode.simcore.HubPort;
@@ -78,6 +79,7 @@ public class FakeDcMotorExTest {
     @Test
     public void writingAVelocityLeavesRunToPositionAlone() {
         FakeDcMotorEx motor = new FakeDcMotorEx();
+        motor.setTargetPosition(300);
         motor.setMode(DcMotor.RunMode.RUN_TO_POSITION);
 
         motor.setVelocity(300);
@@ -147,5 +149,36 @@ public class FakeDcMotorExTest {
         assertTrue(motor.isBusy());
         atTarget[0] = true;
         assertFalse(motor.isBusy());
+    }
+
+    private static final String SDK_ENABLE =
+            "the SDK's LynxDcMotorController.setMotorMode (Hardware 11.2.1) reissues the power with forceUpdate,"
+                    + " whose internalSetMotorEnable sends an enable unless one went out in the last 500 ms, as"
+                    + " LastKnown keeps it; the hub NACKs it MOTOR_NOT_CONFIG_BEFORE_ENABLED, and handleException"
+                    + " rethrows the TargetPositionNotSetException out of setMode, or, inside those 500 ms, out of"
+                    + " the first power, velocity or enable written once they have passed";
+
+    @Test
+    public void switchingToRunToPositionBeforeAnyTargetIsSetFailsAtThatCallWithTheSdksMessage() {
+        FakeDcMotorEx motor = new FakeDcMotorEx();
+
+        TargetPositionNotSetException refused = assertThrows(
+                SDK_ENABLE, TargetPositionNotSetException.class, () -> motor.setMode(DcMotor.RunMode.RUN_TO_POSITION));
+
+        assertEquals(
+                SDK_ENABLE,
+                "Failed to enable motor. You must set a target position before switching to RUN_TO_POSITION mode",
+                refused.getMessage());
+    }
+
+    @Test
+    public void aTargetSetBeforeSwitchingToRunToPositionLetsTheMotorRun() {
+        FakeDcMotorEx motor = new FakeDcMotorEx();
+        motor.setTargetPosition(0);
+
+        motor.setMode(DcMotor.RunMode.RUN_TO_POSITION);
+        motor.setPower(0.6);
+
+        assertEquals(SDK_ENABLE, DcMotor.RunMode.RUN_TO_POSITION, motor.getMode());
     }
 }

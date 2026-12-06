@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.fakes;
 
+import com.qualcomm.robotcore.exception.TargetPositionNotSetException;
 import com.qualcomm.robotcore.hardware.DcMotorController;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.PIDCoefficients;
@@ -25,6 +26,7 @@ public class FakeDcMotorEx implements DcMotorEx {
     private BooleanSupplier busy = () -> false;
     private int targetPositionTolerance = TargetTolerance.sdkDefault().ticks();
     private HubPort.Target target = new HubPort.Target(0, TargetTolerance.sdkDefault());
+    private boolean targetSent = false;
     private RunMode mode = RunMode.RUN_WITHOUT_ENCODER;
     private Direction direction = Direction.FORWARD;
     private ZeroPowerBehavior zeroPowerBehavior = ZeroPowerBehavior.UNKNOWN;
@@ -180,6 +182,7 @@ public class FakeDcMotorEx implements DcMotorEx {
                     throw new IllegalArgumentException(rule);
                 }));
         targetPosition = position;
+        targetSent = true;
     }
 
     @Override
@@ -204,6 +207,9 @@ public class FakeDcMotorEx implements DcMotorEx {
     @Override
     public void setMode(RunMode mode) {
         this.mode = mode;
+        if (mode == RunMode.RUN_TO_POSITION && !targetSent) {
+            throw new TargetPositionNotSetException();
+        }
     }
 
     @Override

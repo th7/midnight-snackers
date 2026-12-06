@@ -1358,6 +1358,9 @@ motor had when the code last set its target (5 ticks unless the code set one, 0 
 the velocity loop's integral unwinds, so it can pass through the tolerance, stop being
 busy for a loop or two, and be busy again on its way back before it settles. A target beyond a stop drives
 the mechanism into it, where it stalls, draws stall current and stays busy.
+Switching a motor to `RUN_TO_POSITION` before the code has ever set its target fails
+at that `setMode` with the SDK's `TargetPositionNotSetException`, as the robot's hub
+refuses to enable it, and the run fails saying so.
 Reginald's hub refuses `RUN_TO_POSITION`. Classes: `HubPort`, `HubPort.PositionLoop`,
 `TargetTolerance`.
 

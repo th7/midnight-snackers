@@ -1,9 +1,11 @@
 package org.firstinspires.ftc.teamcode.sim;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.exception.TargetPositionNotSetException;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.Servo;
@@ -86,6 +88,18 @@ public class SimRigTest {
             busy.add(arm.isBusy());
             position.add(arm.getCurrentPosition());
         }
+    }
+
+    static final class RunsTheArmToNoTarget extends OpMode {
+        @Override
+        public void init() {
+            DcMotorEx arm = hardwareMap.get(DcMotorEx.class, "arm");
+            arm.setMode(DcMotor.RunMode.RUN_TO_POSITION);
+            arm.setPower(0.6);
+        }
+
+        @Override
+        public void loop() {}
     }
 
     static Rig rigStartingAt(double degrees) {
@@ -286,6 +300,30 @@ public class SimRigTest {
         assertEquals(-30 + 300 * 360.0 / (28 * 60), last.degrees(), 5 * 360.0 / (28 * 60));
         assertEquals(0, last.degreesPerSecond(), 1);
         assertEquals(HardStop.NONE, last.stop());
+    }
+
+    @Test
+    public void anOpModeSwitchingAMotorToRunToPositionBeforeSettingItsTargetFailsAndTheRunSaysSo() {
+        SimRecording recording = new SimRecording("RunsTheArmToNoTarget", SimCatalog.TELEOP);
+        SimRig sim = new SimRig(
+                new SimDriverStation.Placement.OnARig(Valid.value(RigName.of("arm-test")), rigStartingAt(-30)),
+                said::add);
+
+        assertThrows(
+                TargetPositionNotSetException.class,
+                () -> SimRunner.record(
+                        recording,
+                        new RunsTheArmToNoTarget(),
+                        sim,
+                        1,
+                        folder.getRoot().toPath(),
+                        new SimDriverStation(),
+                        SimRunner.Pace.FASTEST));
+
+        assertEquals(
+                "failed: com.qualcomm.robotcore.exception.TargetPositionNotSetException: Failed to enable motor."
+                        + " You must set a target position before switching to RUN_TO_POSITION mode",
+                recording.outcome());
     }
 
     @Test
