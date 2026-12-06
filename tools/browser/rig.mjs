@@ -299,7 +299,8 @@ async function savedAfter(page, key, value, body, saying) {
   await conditionField(page, key).fill(value);
   await conditionField(page, key).press('Tab');
   check(await untilSent(body), `${saying} sent ${lastSent()}`);
-  check(await untilTrue(page, () => document.getElementById('rig-message').textContent.indexOf('Saved') === 0),
+  check(await untilTrue(page, (asked) => document.getElementById('rig-message').textContent.indexOf('Saved') === 0
+          && document.querySelector(`#rig [data-mechanism="conditions"][data-value="${asked}"] button.reset.unneeded`) !== null, key),
         `${saying} says "${await message(page)}"`);
 }
 
