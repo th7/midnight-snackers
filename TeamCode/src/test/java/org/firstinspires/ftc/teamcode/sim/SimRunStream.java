@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.firstinspires.ftc.teamcode.simcore.Field;
 import org.firstinspires.ftc.teamcode.simcore.Flywheels;
+import org.firstinspires.ftc.teamcode.simcore.RigWorld;
 import org.firstinspires.ftc.teamcode.simcore.RobotDescription;
 
 public final class SimRunStream {
@@ -64,6 +65,11 @@ public final class SimRunStream {
             return "wrong protocol: the simulator speaks " + childProtocol
                     + " and drives and counts Reginald's wheels the way they were wired before "
                     + DEAD_WHEELS_PROTOCOL + "; Reginald as built needs " + DEAD_WHEELS_PROTOCOL;
+        }
+
+        public static String cannotRunOnARig(int childProtocol) {
+            return "wrong protocol: the simulator speaks " + childProtocol + " and cannot run on a rig; a rig needs "
+                    + RIG_PROTOCOL;
         }
 
         public static String couldNotStartChild() {
@@ -144,11 +150,13 @@ public final class SimRunStream {
         }
     }
 
-    public static final int PROTOCOL = 14;
+    public static final int PROTOCOL = 15;
 
     public static final int OLDEST_PROTOCOL_READ = 1;
 
     public static final int DEAD_WHEELS_PROTOCOL = 14;
+
+    public static final int RIG_PROTOCOL = 15;
 
     public static final class WrongProtocol extends RuntimeException {
         public final int childProtocol;
@@ -235,7 +243,22 @@ public final class SimRunStream {
     }
 
     public static Handshake handshake(String firstLine, Pose2d start, Long seed, RobotDescription description) {
+        return handshake(firstLine, new SimDriverStation.Placement.OnTheField(start, seed, description));
+    }
+
+    public static Handshake handshake(String firstLine, SimDriverStation.Placement placement) {
         int protocol = protocolOf(firstLine);
+        if (placement instanceof SimDriverStation.Placement.OnARig && protocol < RIG_PROTOCOL) {
+            return new Handshake(
+                    protocol,
+                    null,
+                    Outcome.cannotRunOnARig(protocol),
+                    "the simulator in these sources speaks protocol "
+                            + protocol
+                            + ", which runs an op mode only on the field; running one on a rig needs protocol "
+                            + RIG_PROTOCOL
+                            + ": the sources are older than the server. Pull develop.");
+        }
         if (protocol < DEAD_WHEELS_PROTOCOL) {
             return new Handshake(
                     protocol,
@@ -249,7 +272,7 @@ public final class SimRunStream {
                             + DEAD_WHEELS_PROTOCOL
                             + ": the sources are older than the server. Pull develop.");
         }
-        return new Handshake(protocol, SimDriverStation.startLine(start, seed, description), null, null);
+        return new Handshake(protocol, SimDriverStation.startLine(placement), null, null);
     }
 
     public static String started() {
@@ -274,7 +297,7 @@ public final class SimRunStream {
             listener.started();
         } else if (json.has("outcome")) {
             listener.finished(json.get("outcome").getAsString());
-        } else if (json.has("t") && json.has("x")) {
+        } else if (json.has("t") && (json.has("x") || json.has("rig"))) {
             listener.tick(TickLine.of(line, json));
         } else {
             throw new IllegalArgumentException("not a line of the run stream: " + line);
@@ -295,6 +318,9 @@ public final class SimRunStream {
     }
 
     public static JsonObject tickJson(SimRecording.Tick tick) {
+        if (tick.where instanceof SimRecording.Where.OnARig onARig) {
+            return rigTickJson(tick, onARig);
+        }
         JsonObject t = new JsonObject();
         t.add("t", GSON.toJsonTree(tick.seconds));
         t.add("x", GSON.toJsonTree(tick.truePose.position.x));
@@ -302,14 +328,7 @@ public final class SimRunStream {
         t.add("heading", GSON.toJsonTree(tick.truePose.heading.toDouble()));
         t.addProperty("step", tick.step);
         t.add("powers", GSON.toJsonTree(tick.wheelPowers));
-        JsonArray packets = new JsonArray();
-        for (TelemetryPacket packet : tick.packets) {
-            JsonObject p = new JsonObject();
-            p.add("data", GSON.toJsonTree(packet).getAsJsonObject().get("data"));
-            p.add("ops", GSON.toJsonTree(packet.fieldOverlay().getOperations()));
-            packets.add(p);
-        }
-        t.add("packets", packets);
+        t.add("packets", packetsJson(tick.packets));
         JsonObject gamepads = new JsonObject();
         if (tick.gamepad1 != null && !tick.gamepad1.neutral()) {
             gamepads.add("1", tick.gamepad1.toJson());
@@ -369,6 +388,41 @@ public final class SimRunStream {
         mechanisms.add("launcher", launcher);
         t.add("mechanisms", mechanisms);
         return t;
+    }
+
+    private static JsonObject rigTickJson(SimRecording.Tick tick, SimRecording.Where.OnARig onARig) {
+        JsonObject t = new JsonObject();
+        t.add("t", GSON.toJsonTree(tick.seconds));
+        t.addProperty("step", tick.step);
+        t.add("packets", packetsJson(tick.packets));
+        JsonObject rig = new JsonObject();
+        JsonArray arms = new JsonArray();
+        for (RigWorld.Reading reading : onARig.arms()) {
+            JsonObject arm = new JsonObject();
+            arm.addProperty("name", reading.name().name());
+            arm.addProperty("motor", reading.motor().name());
+            arm.add("deg", GSON.toJsonTree(reading.degrees()));
+            arm.add("degPerS", GSON.toJsonTree(reading.degreesPerSecond()));
+            arm.add("power", GSON.toJsonTree(reading.power()));
+            arm.add("amps", GSON.toJsonTree(reading.amps()));
+            arm.addProperty("stop", reading.stop().name().toLowerCase(Locale.ROOT));
+            arms.add(arm);
+        }
+        rig.add("arms", arms);
+        rig.add("idled", GSON.toJsonTree(onARig.idled()));
+        t.add("rig", rig);
+        return t;
+    }
+
+    private static JsonArray packetsJson(List<TelemetryPacket> packets) {
+        JsonArray json = new JsonArray();
+        for (TelemetryPacket packet : packets) {
+            JsonObject p = new JsonObject();
+            p.add("data", GSON.toJsonTree(packet).getAsJsonObject().get("data"));
+            p.add("ops", GSON.toJsonTree(packet.fieldOverlay().getOperations()));
+            json.add(p);
+        }
+        return json;
     }
 
     private static JsonObject turning(Flywheels.Turning turning) {

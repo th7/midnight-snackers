@@ -60,7 +60,7 @@ public class SimRigTest {
         }
     }
 
-    private static Rig rigStartingAt(double degrees) {
+    static Rig rigStartingAt(double degrees) {
         return Valid.value(SimRigs.read(AN_ARM.replace("START", String.valueOf(degrees))));
     }
 

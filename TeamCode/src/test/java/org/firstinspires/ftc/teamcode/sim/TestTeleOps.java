@@ -83,4 +83,28 @@ public final class TestTeleOps {
             }
         }
     }
+
+    @TeleOp(name = "Arm half up", group = "Test")
+    public static class ArmHalfUpTeleOp extends OpMode {
+        private DcMotorEx arm;
+        private DcMotorEx wheel;
+
+        public ArmHalfUpTeleOp() {
+            super(Alliance.RELATIVE);
+        }
+
+        @Override
+        public void init() {
+            super.init();
+            arm = hardware().motor("arm");
+            arm.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            wheel = hardware().motor("leftFront");
+        }
+
+        @Override
+        protected void onLoop() {
+            arm.setPower(0.5);
+            wheel.setPower(1);
+        }
+    }
 }

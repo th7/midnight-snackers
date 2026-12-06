@@ -12,6 +12,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CountDownLatch;
+import org.firstinspires.ftc.teamcode.simcore.Rig;
+import org.firstinspires.ftc.teamcode.simcore.RigName;
 import org.firstinspires.ftc.teamcode.simcore.RobotDescription;
 
 public final class SimDriverStation {
@@ -174,21 +176,39 @@ public final class SimDriverStation {
     private final State[] states = {State.NEUTRAL, State.NEUTRAL};
     private volatile boolean stopRequested = false;
     private final CountDownLatch placed = new CountDownLatch(1);
-    private volatile Pose2d start;
-    private volatile Long seed;
-    private volatile RobotDescription description = RobotDescription.reginalds();
+    private volatile Placement placement;
+
+    public sealed interface Placement {
+        record OnTheField(Pose2d start, Long seed, RobotDescription description) implements Placement {
+            public OnTheField {
+                Objects.requireNonNull(start, "start");
+                Objects.requireNonNull(description, "description");
+            }
+        }
+
+        record OnARig(RigName name, Rig rig) implements Placement {}
+    }
 
     public static JsonObject startLine(Pose2d start) {
         return startLine(start, null, RobotDescription.reginalds());
     }
 
     public static JsonObject startLine(Pose2d start, Long seed, RobotDescription description) {
+        return startLine(new Placement.OnTheField(start, seed, description));
+    }
+
+    public static JsonObject startLine(Placement placement) {
         JsonObject line = new JsonObject();
-        line.add("start", StartPoses.toJson(start));
-        if (seed != null) {
-            line.addProperty("seed", seed);
+        if (placement instanceof Placement.OnARig onARig) {
+            line.addProperty("rigName", onARig.name().name());
+            line.add("rig", SimRigs.fileJson(onARig.rig()));
+        } else if (placement instanceof Placement.OnTheField onTheField) {
+            line.add("start", StartPoses.toJson(onTheField.start()));
+            if (onTheField.seed() != null) {
+                line.addProperty("seed", onTheField.seed());
+            }
+            SimDescription.addWhatDiffers(onTheField.description(), line);
         }
-        SimDescription.addWhatDiffers(description, line);
         return line;
     }
 
@@ -197,28 +217,32 @@ public final class SimDriverStation {
     }
 
     public void place(Pose2d pose, Long seed, RobotDescription description) {
-        start = Objects.requireNonNull(pose, "start");
-        this.seed = seed;
-        this.description = Objects.requireNonNull(description, "description");
+        place(new Placement.OnTheField(pose, seed, description));
+    }
+
+    public void place(Placement placement) {
+        this.placement = Objects.requireNonNull(placement, "placement");
         placed.countDown();
     }
 
     public Long seed() {
-        return seed;
+        return placement instanceof Placement.OnTheField onTheField ? onTheField.seed() : null;
     }
 
     public RobotDescription description() {
-        return description;
+        return placement instanceof Placement.OnTheField onTheField
+                ? onTheField.description()
+                : RobotDescription.reginalds();
     }
 
-    public Optional<Pose2d> awaitPlacement() {
+    public Optional<Placement> awaitPlacement() {
         try {
             placed.await();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return Optional.empty();
         }
-        return Optional.ofNullable(start);
+        return Optional.ofNullable(placement);
     }
 
     public synchronized void set(int gamepad, State state) {
@@ -267,6 +291,19 @@ public final class SimDriverStation {
                 throw new IllegalArgumentException("not a robot description: " + rule);
             });
             place(pose, seed, description);
+            return;
+        }
+        if (line.has("rig")) {
+            if (!line.has("rigName") || !line.get("rigName").isJsonPrimitive()) {
+                throw new IllegalArgumentException("not a rig: a rig's start line names it in rigName: " + line);
+            }
+            RigName name = RigName.of(line.get("rigName").getAsString()).fold(read -> read, rule -> {
+                throw new IllegalArgumentException("not a rig: " + rule);
+            });
+            Rig rig = SimRigs.read(line.get("rig")).fold(read -> read, rule -> {
+                throw new IllegalArgumentException("not a rig: " + rule);
+            });
+            place(new Placement.OnARig(name, rig));
             return;
         }
         if (line.has("gamepad") && line.has("state")) {

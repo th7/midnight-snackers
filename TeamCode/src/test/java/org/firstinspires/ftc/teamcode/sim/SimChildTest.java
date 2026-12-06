@@ -26,11 +26,13 @@ import java.util.concurrent.TimeUnit;
 import org.firstinspires.ftc.teamcode.fakes.FakeDcMotorEx;
 import org.firstinspires.ftc.teamcode.sim.TestAutos.ChattyAuto;
 import org.firstinspires.ftc.teamcode.sim.TestAutos.ThreeLoopAuto;
+import org.firstinspires.ftc.teamcode.sim.TestTeleOps.ArmHalfUpTeleOp;
 import org.firstinspires.ftc.teamcode.sim.TestTeleOps.StickTeleOp;
 import org.firstinspires.ftc.teamcode.simcore.Constant;
 import org.firstinspires.ftc.teamcode.simcore.Constants;
 import org.firstinspires.ftc.teamcode.simcore.Noise;
 import org.firstinspires.ftc.teamcode.simcore.Overrides;
+import org.firstinspires.ftc.teamcode.simcore.RigName;
 import org.firstinspires.ftc.teamcode.simcore.RobotDescription;
 import org.junit.Rule;
 import org.junit.Test;
@@ -183,6 +185,48 @@ public class SimChildTest {
         assertEquals(
                 "stopped", gson.fromJson(last, JsonObject.class).get("outcome").getAsString());
         assertTrue(Files.isRegularFile(folder.getRoot().toPath().resolve("Stick.html")));
+    }
+
+    @Test
+    public void aRunPlacedOnARigTurnsItsArmToItsUpperStopIdlesWhatTheRigLacksAndRunsToItsEnd() throws Exception {
+        Process child = JvmChild.launchOnThisClasspath(
+                "--run", "Arm half up", "3", folder.getRoot().toString(), ArmHalfUpTeleOp.class.getName());
+        Writer in = new OutputStreamWriter(child.getOutputStream(), StandardCharsets.UTF_8);
+        in.write(new Gson()
+                        .toJson(SimDriverStation.startLine(new SimDriverStation.Placement.OnARig(
+                                Valid.value(RigName.of("arm-test")), SimRigTest.rigStartingAt(-30))))
+                + "\n");
+        in.flush();
+
+        Output output = run(child);
+
+        assertEquals(output.stderr, 0, output.exitCode);
+        assertTrue(output.stderr, output.stderr.contains("Rig: arm-test"));
+        Gson gson = new Gson();
+        List<JsonObject> ticks = new ArrayList<>();
+        for (String line : output.stdout) {
+            JsonObject json = gson.fromJson(line, JsonObject.class);
+            if (json.has("rig")) {
+                ticks.add(json);
+            }
+        }
+        JsonObject last = ticks.get(ticks.size() - 1);
+        JsonObject arm =
+                last.getAsJsonObject("rig").getAsJsonArray("arms").get(0).getAsJsonObject();
+        assertEquals("upper", arm.get("stop").getAsString());
+        assertEquals(4.25, arm.get("amps").getAsDouble(), 0);
+        assertEquals(
+                "done",
+                gson.fromJson(output.stdout.get(output.stdout.size() - 1), JsonObject.class)
+                        .get("outcome")
+                        .getAsString());
+        assertTrue(
+                output.stderr,
+                output.stderr.contains("Idle device: the rig has no DcMotorEx named leftFront, so it takes what is"
+                        + " written to it and reads zero"));
+        assertEquals(
+                "[\"DcMotorEx leftFront\"]",
+                ticks.get(0).getAsJsonObject("rig").getAsJsonArray("idled").toString());
     }
 
     @Test

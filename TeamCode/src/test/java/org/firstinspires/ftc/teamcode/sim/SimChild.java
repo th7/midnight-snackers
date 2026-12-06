@@ -1,6 +1,5 @@
 package org.firstinspires.ftc.teamcode.sim;
 
-import com.acmerobotics.roadrunner.Pose2d;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
@@ -109,17 +108,12 @@ public final class SimChild {
         driver.setDaemon(true);
         driver.start();
 
-        Optional<Pose2d> start = driverStation.awaitPlacement();
-        if (start.isEmpty()) {
+        Optional<SimDriverStation.Placement> placement = driverStation.awaitPlacement();
+        if (placement.isEmpty()) {
             recording.finish(SimRunStream.Outcome.stopped());
             return recording.outcome();
         }
-        Long seed = driverStation.seed();
-        RobotDescription description = driverStation.description();
-        SimRobot sim = robotFor(seed, description);
-        System.err.println("Robot: " + SimNoise.described(sim.noise()));
-        System.err.println("Robot description: " + SimDescription.described(description));
-        sim.setDown(start.get());
+        SimWorld sim = worldFor(placement.get());
         Thread streamer = new Thread(() -> stream(recording, protocol), "sim-stream");
         streamer.setDaemon(true);
         streamer.start();
@@ -136,6 +130,20 @@ public final class SimChild {
         }
         flush(recording, protocol);
         return recording.outcome();
+    }
+
+    private static SimWorld worldFor(SimDriverStation.Placement placement) {
+        if (placement instanceof SimDriverStation.Placement.OnARig onARig) {
+            System.err.println("Rig: " + onARig.name().name());
+            return new SimRig(
+                    onARig.rig(), System.err::println, "rig " + onARig.name().name());
+        }
+        SimDriverStation.Placement.OnTheField onTheField = (SimDriverStation.Placement.OnTheField) placement;
+        SimRobot sim = robotFor(onTheField.seed(), onTheField.description());
+        System.err.println("Robot: " + SimNoise.described(sim.noise()));
+        System.err.println("Robot description: " + SimDescription.described(onTheField.description()));
+        sim.setDown(onTheField.start());
+        return sim;
     }
 
     private static void readDriverStation(SimDriverStation driverStation, SimRecording recording) {

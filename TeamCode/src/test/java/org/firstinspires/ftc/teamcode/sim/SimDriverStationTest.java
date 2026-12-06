@@ -21,10 +21,16 @@ import org.firstinspires.ftc.teamcode.simcore.Directions;
 import org.firstinspires.ftc.teamcode.simcore.Facing;
 import org.firstinspires.ftc.teamcode.simcore.HubMounting;
 import org.firstinspires.ftc.teamcode.simcore.Overrides;
+import org.firstinspires.ftc.teamcode.simcore.Rig;
+import org.firstinspires.ftc.teamcode.simcore.RigName;
 import org.firstinspires.ftc.teamcode.simcore.RobotDescription;
 import org.junit.Test;
 
 public class SimDriverStationTest {
+    private static Pose2d startOf(SimDriverStation.Placement placement) {
+        return ((SimDriverStation.Placement.OnTheField) placement).start();
+    }
+
     private static JsonObject json(String text) {
         return new Gson().fromJson(text, JsonObject.class);
     }
@@ -183,13 +189,39 @@ public class SimDriverStationTest {
         });
         later.start();
 
-        Optional<Pose2d> start = station.awaitPlacement();
+        Optional<Pose2d> start = station.awaitPlacement().map(SimDriverStationTest::startOf);
 
         assertTrue(start.isPresent());
         assertEquals(-60, start.get().position.x, 0);
         assertEquals(12, start.get().position.y, 0);
         assertEquals(Math.PI / 2, start.get().heading.toDouble(), 1e-9);
         assertFalse(station.stopRequested());
+    }
+
+    @Test
+    public void aRigStartLinePlacesTheStationOnThatRigAsSavedAndNamed() {
+        SimDriverStation station = new SimDriverStation();
+        Rig rig = SimRigTest.rigStartingAt(-30);
+        RigName name = Valid.value(RigName.of("arm-test"));
+
+        JsonObject line = SimDriverStation.startLine(new SimDriverStation.Placement.OnARig(name, rig));
+        station.accept(json(line.toString()));
+
+        assertEquals("arm-test", line.get("rigName").getAsString());
+        assertEquals(1, line.getAsJsonObject("rig").get("format").getAsInt());
+        assertEquals(Optional.of(new SimDriverStation.Placement.OnARig(name, rig)), station.awaitPlacement());
+    }
+
+    @Test
+    public void aRigStartLineWhoseRigIsRefusedIsNotADriverStationLineAndSaysTheRule() {
+        SimDriverStation station = new SimDriverStation();
+
+        IllegalArgumentException refused = assertThrows(
+                IllegalArgumentException.class,
+                () -> station.accept(json("{\"rigName\":\"arm-test\",\"rig\":{\"format\":99,\"mechanisms\":[]}}")));
+
+        assertTrue(refused.getMessage(), refused.getMessage().startsWith("not a rig: "));
+        assertTrue(refused.getMessage(), refused.getMessage().contains("99"));
     }
 
     @Test
@@ -207,7 +239,7 @@ public class SimDriverStationTest {
         station.accept(seeded);
 
         assertEquals(Long.valueOf(7), station.seed());
-        assertEquals(-60, station.awaitPlacement().get().position.x, 0);
+        assertEquals(-60, startOf(station.awaitPlacement().get()).position.x, 0);
     }
 
     @Test

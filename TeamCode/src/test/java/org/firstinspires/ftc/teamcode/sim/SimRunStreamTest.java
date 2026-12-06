@@ -12,9 +12,11 @@ import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
 import org.firstinspires.ftc.teamcode.sim.SimRunStream.Outcome;
+import org.firstinspires.ftc.teamcode.simcore.ArmStop;
 import org.firstinspires.ftc.teamcode.simcore.Configuration;
 import org.firstinspires.ftc.teamcode.simcore.Constant;
 import org.firstinspires.ftc.teamcode.simcore.Constants;
+import org.firstinspires.ftc.teamcode.simcore.DeviceName;
 import org.firstinspires.ftc.teamcode.simcore.Directions;
 import org.firstinspires.ftc.teamcode.simcore.EncoderReads;
 import org.firstinspires.ftc.teamcode.simcore.Facing;
@@ -25,7 +27,10 @@ import org.firstinspires.ftc.teamcode.simcore.HubMounting;
 import org.firstinspires.ftc.teamcode.simcore.Intake;
 import org.firstinspires.ftc.teamcode.simcore.Launch;
 import org.firstinspires.ftc.teamcode.simcore.Mechanism;
+import org.firstinspires.ftc.teamcode.simcore.MechanismName;
 import org.firstinspires.ftc.teamcode.simcore.Overrides;
+import org.firstinspires.ftc.teamcode.simcore.RigName;
+import org.firstinspires.ftc.teamcode.simcore.RigWorld;
 import org.firstinspires.ftc.teamcode.simcore.RobotDescription;
 import org.firstinspires.ftc.teamcode.simcore.Spinner;
 import org.junit.Test;
@@ -368,6 +373,68 @@ public class SimRunStreamTest {
         assertEquals(
                 SimDriverStation.startLine(new Pose2d(12, -7, 1.5), 3L, RobotDescription.reginalds()),
                 handshake.startLine);
+    }
+
+    private static final SimDriverStation.Placement.OnARig ON_ARM_TEST =
+            new SimDriverStation.Placement.OnARig(Valid.value(RigName.of("arm-test")), SimRigTest.rigStartingAt(-30));
+
+    @Test
+    public void aChildOfThisVersionIsToldWhichRigToRunOnAsSaved() {
+        SimRunStream.Handshake handshake = SimRunStream.handshake(SimRunStream.hello(), ON_ARM_TEST);
+
+        assertFalse(handshake.message, handshake.refused());
+        assertEquals(SimDriverStation.startLine(ON_ARM_TEST), handshake.startLine);
+    }
+
+    @Test
+    public void aChildThatRunsOnARigSpeaksProtocolFifteen() {
+        assertEquals(15, SimRunStream.RIG_PROTOCOL);
+        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.RIG_PROTOCOL);
+    }
+
+    @Test
+    public void aChildFromBeforeRigsIsRefusedARigRunByNameAndToldTheFixButStillRunsOnTheField() {
+        int older = SimRunStream.RIG_PROTOCOL - 1;
+
+        SimRunStream.Handshake onARig = SimRunStream.handshake(SimRunStream.helloOf(older), ON_ARM_TEST);
+        SimRunStream.Handshake onTheField = SimRunStream.handshake(
+                SimRunStream.helloOf(older), StartPoses.ORIGIN, null, RobotDescription.reginalds());
+
+        assertEquals(SimRunStream.Outcome.cannotRunOnARig(older), onARig.outcome);
+        assertTrue(onARig.outcome, onARig.outcome.startsWith("wrong protocol"));
+        assertTrue(onARig.message, onARig.message.contains("protocol " + older));
+        assertTrue(onARig.message, onARig.message.contains("protocol " + SimRunStream.RIG_PROTOCOL));
+        assertTrue(onARig.message, onARig.message.contains("Pull develop"));
+        assertNull("a refused run is sent nothing", onARig.startLine);
+        assertFalse(onTheField.message, onTheField.refused());
+    }
+
+    @Test
+    public void aTickOnARigCarriesEachArmAndTheDevicesIdledAndNoPose() {
+        Heard heard = new Heard();
+        SimRecording.Tick onARig = SimRecording.Tick.at(0.5, new Pose2d(0, 0, 0), "", new double[0], List.of())
+                .onARig(
+                        List.of(new RigWorld.Reading(
+                                Valid.value(MechanismName.of("arm")),
+                                Valid.value(DeviceName.of("arm")),
+                                12.34567,
+                                -45.6789,
+                                0.5,
+                                3.21,
+                                ArmStop.NONE)),
+                        List.of("DcMotorEx leftFront"))
+                .tick();
+
+        SimRunStream.accept(SimRunStream.tick(onARig), heard);
+
+        JsonObject tick = heard.ticks.get(0);
+        assertEquals(0.5, heard.lines.get(0).seconds(), 0);
+        assertFalse(tick.has("x"));
+        assertFalse(tick.has("mechanisms"));
+        assertEquals(
+                "{\"arms\":[{\"name\":\"arm\",\"motor\":\"arm\",\"deg\":12.346,\"degPerS\":-45.679,"
+                        + "\"power\":0.5,\"amps\":3.21,\"stop\":\"none\"}],\"idled\":[\"DcMotorEx leftFront\"]}",
+                tick.getAsJsonObject("rig").toString());
     }
 
     @Test
