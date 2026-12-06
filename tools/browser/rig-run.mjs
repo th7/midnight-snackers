@@ -104,6 +104,10 @@ function serve() {
       served200(response, ANSWERED.lowered);
       return;
     }
+    if (asking === 'GET /replays/to-position') {
+      served200(response, ANSWERED.toPosition);
+      return;
+    }
     if (request.method === 'GET' && Object.prototype.hasOwnProperty.call(OTHER_ANSWERS, path_)) {
       json(response, OTHER_ANSWERS[path_]);
       return;
@@ -176,7 +180,7 @@ async function theRigTabRunsTheOpModeOnTheRigAndShowsItLive(browser, base) {
   check(outcome.includes('done'), `the run page says "${outcome}" of a run that is done`);
   const idled = await frame.locator('#idle-list li').allTextContents();
   check(idled.join('|') === 'DcMotorEx leftFront', `the devices listed idle are ${JSON.stringify(idled)}`);
-  for (const plot of ['deg', 'degPerS', 'power', 'amps', 'stop']) {
+  for (const plot of ['deg', 'degPerS', 'power', 'amps', 'stop', 'busy']) {
     const points = await frame.locator(`[data-plot="${plot}"] polyline`).evaluate(
       (line) => line.getAttribute('points').trim().split(/\s+/).length).catch(() => 0);
     check(points >= 151, `live, the ${plot} plot draws ${points} points of 151 ticks`);
@@ -267,7 +271,7 @@ async function theReplayShowsTheLiftLoweredUntilItsSwitchIsPressed(browser, base
   check(height === '0.000 m', `at the end the lift's height reads ${height}`);
   const switchRead = await readout(page, 'switch-liftDown');
   check(switchRead === 'Pressed', `at the end liftDown reads "${switchRead}"`);
-  for (const plot of ['m', 'mPerS', 'power', 'amps', 'stop', 'switch-liftDown']) {
+  for (const plot of ['m', 'mPerS', 'power', 'amps', 'stop', 'busy', 'switch-liftDown']) {
     const points = await page.locator(`[data-plot="${plot}"] polyline`).evaluate(
       (line) => line.getAttribute('points').trim().split(/\s+/).length).catch(() => 0);
     check(points >= ticks.length, `the lift's ${plot} plot draws ${points} points of ${ticks.length} ticks`);
@@ -277,6 +281,26 @@ async function theReplayShowsTheLiftLoweredUntilItsSwitchIsPressed(browser, base
     return ys[0] > ys[ys.length - 1];
   }).catch(() => false);
   check(rises, 'the liftDown plot does not climb from open to pressed');
+  await page.close();
+  return threw;
+}
+
+async function theReplayShowsAnArmRunToAPositionBusyUntilItSettlesThere(browser, base) {
+  const { page, threw } = await opened(browser, base, '/replays/to-position');
+  await page.evaluate(() => window.rigRun.show(1));
+  const busyEarly = await readout(page, 'busy');
+  check(busyEarly === 'Yes', `run to 300 ticks, the arm reads busy "${busyEarly}" as it sets off`);
+  const last = ANSWERED.toPosition.ticks.length - 1;
+  await page.evaluate((i) => window.rigRun.show(i), last);
+  const end = await tileSays(page);
+  const settledAt = -30 + 300 * 360 / (28 * 60);
+  check(Math.abs(end.deg - settledAt) < 1 && end.stop === 'none',
+        `run to 300 ticks, the arm ends at ${end.deg}° against ${end.stop}, not near ${settledAt.toFixed(1)}° between its stops`);
+  const busyLate = await readout(page, 'busy');
+  check(busyLate === 'No', `run to 300 ticks, the settled arm reads busy "${busyLate}"`);
+  const levels = await page.locator('[data-plot="busy"] polyline').evaluate((line) => [...new Set(
+    line.getAttribute('points').trim().split(/\s+/).map((point) => point.split(',')[1]))].length).catch(() => 0);
+  check(levels === 2, `run to 300 ticks, the busy plot draws ${levels} levels, not busy then settled`);
   await page.close();
   return threw;
 }
@@ -305,6 +329,7 @@ async function main() {
     threw.push(...await theReplayShowsTheArmClimbToItsUpperStopAndItsCurrentClimbToStall(browser, base));
     threw.push(...await theReplayShowsTheArmFallToItsLowerStopWithNoPower(browser, base));
     threw.push(...await theReplayShowsTheLiftLoweredUntilItsSwitchIsPressed(browser, base));
+    threw.push(...await theReplayShowsAnArmRunToAPositionBusyUntilItSettlesThere(browser, base));
     threw.push(...await theRunPageFitsAPhone(browser, base));
   } catch (stuck) {
     wrong.push(String((stuck && stuck.message) || stuck));
@@ -330,8 +355,8 @@ async function main() {
       + ' the arm raised to its upper stop drawing its stall of 4.25 A, leftFront listed idle and every plot drawn;'
       + ' the replay shows the arm climb from its lower stop to its upper stop and its current climb to stall, plays,'
       + ' and shows an arm let go fall from 45° to its lower stop; it draws a lift lowered from 0.3 m until its switch'
-      + ' liftDown, marked on the tile and plotted, reads pressed on its arrival at the lower stop; and the run page fits'
-      + ' a phone.');
+      + ' liftDown, marked on the tile and plotted, reads pressed on its arrival at the lower stop; it shows an arm run to'
+      + ' 300 ticks busy until it settles there; and the run page fits a phone.');
 }
 
 await main();

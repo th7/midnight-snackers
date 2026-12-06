@@ -28,7 +28,6 @@ import org.firstinspires.ftc.teamcode.fakes.FakeImu;
 import org.firstinspires.ftc.teamcode.fakes.FakeTouchSensor;
 import org.firstinspires.ftc.teamcode.fakes.FakeVoltageSensor;
 import org.firstinspires.ftc.teamcode.simcore.DeviceName;
-import org.firstinspires.ftc.teamcode.simcore.Encoder;
 import org.firstinspires.ftc.teamcode.simcore.HubPort;
 import org.firstinspires.ftc.teamcode.simcore.LimitSwitches;
 import org.firstinspires.ftc.teamcode.simcore.MotorType;
@@ -64,6 +63,8 @@ public final class SimRig implements SimWorld {
                         new FakeDcMotorEx(SimDevices.sdkType(turning.motor().configuredAs()));
                 motors.put(turning.name(), motor);
                 types.put(turning.name(), turning.motor().configuredAs());
+                DeviceName name = turning.name();
+                motor.busyAsTheHubSays(() -> world.reports(asked()).get(name).busy());
                 hardwareMap.dcMotor.put(turning.name().name(), motor);
             }
             for (LimitSwitches.Switch each : mechanism.switches().each()) {
@@ -139,7 +140,8 @@ public final class SimRig implements SimWorld {
                                             ? Sense.REVERSE
                                             : Sense.FORWARD,
                                     runMode(motor.getMode()),
-                                    motor.written()),
+                                    motor.written(),
+                                    motor.target()),
                             zeroPower(motor.getZeroPowerBehavior())));
         }
         return asked;
@@ -152,12 +154,12 @@ public final class SimRig implements SimWorld {
                 sensor.pressed = reading.pressed();
             }
         }
-        Map<DeviceName, Encoder> reports = world.reports(asked());
+        Map<DeviceName, RigWorld.Reported> reports = world.reports(asked());
         for (Map.Entry<DeviceName, FakeDcMotorEx> named : motors.entrySet()) {
-            Encoder reported = reports.get(named.getKey());
+            RigWorld.Reported reported = reports.get(named.getKey());
             if (reported != null) {
-                named.getValue().currentPosition = reported.position();
-                named.getValue().measuredVelocity = reported.velocity();
+                named.getValue().currentPosition = reported.encoder().position();
+                named.getValue().measuredVelocity = reported.encoder().velocity();
             }
         }
     }

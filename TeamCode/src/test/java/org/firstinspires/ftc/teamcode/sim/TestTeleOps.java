@@ -119,4 +119,26 @@ public final class TestTeleOps {
             return 0;
         }
     }
+
+    @TeleOp(name = "Arm to 300", group = "Test")
+    public static class ArmToThreeHundredTeleOp extends OpMode {
+        private DcMotorEx arm;
+
+        public ArmToThreeHundredTeleOp() {
+            super(Alliance.RELATIVE);
+        }
+
+        @Override
+        public void init() {
+            super.init();
+            arm = hardware().motor("arm");
+            arm.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            arm.setTargetPosition(300);
+            arm.setMode(DcMotor.RunMode.RUN_TO_POSITION);
+            arm.setPower(0.6);
+        }
+
+        @Override
+        protected void onLoop() {}
+    }
 }

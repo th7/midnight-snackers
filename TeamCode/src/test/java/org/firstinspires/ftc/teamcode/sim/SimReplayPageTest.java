@@ -97,7 +97,8 @@ public class SimReplayPageTest {
                                             25,
                                             0.5,
                                             3.9,
-                                            HardStop.NONE)),
+                                            HardStop.NONE,
+                                            false)),
                                     List.of(),
                                     List.of()),
                             List.of("DcMotorEx leftFront"))

@@ -136,7 +136,8 @@
   const SHARED_PLOTS = [
     { key: 'power', label: 'Power', unit: '', digits: 2 },
     { key: 'amps', label: 'Current', unit: 'A', digits: 2 },
-    { key: 'stop', label: 'At a stop', unit: '' }
+    { key: 'stop', label: 'At a stop', unit: '' },
+    { key: 'busy', label: 'Busy', unit: '' }
   ];
   const STOP_LEVEL = { lower: -1, none: 0, upper: 1 };
   const SVG = 'http://www.w3.org/2000/svg';
@@ -335,7 +336,7 @@
     term.textContent = label;
     const value = document.createElement('dd');
     value.id = 'read-' + key;
-    value.className = key === 'stop' ? '' : 'mono';
+    value.className = key === 'stop' || key === 'busy' ? '' : 'mono';
     el('readout').append(term, value);
     return value;
   }
@@ -366,7 +367,9 @@
     }
     const reading = readingAt(i, movers[chosen]);
     if (!reading) return null;
-    return plot.key === 'stop' ? STOP_LEVEL[reading.stop] : reading[plot.key];
+    if (plot.key === 'stop') return STOP_LEVEL[reading.stop];
+    if (plot.key === 'busy') return reading.busy ? 1 : 0;
+    return reading[plot.key];
   }
 
   function drawPlot(plot) {
@@ -375,14 +378,14 @@
     const width = Math.max(120, svg.clientWidth || 300);
     const height = Math.max(40, svg.clientHeight || 84);
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    const stepped = plot.key === 'stop' || Boolean(plot.switch);
+    const stepped = plot.key === 'stop' || plot.key === 'busy' || Boolean(plot.switch);
     const values = [];
     for (let i = 0; i < ticks.length; i++) values.push(valueOf(i, plot));
     const present = values.filter((v) => v !== null && v !== undefined);
     let low = present.length ? Math.min(...present) : 0;
     let high = present.length ? Math.max(...present) : 1;
     if (plot.key === 'stop') { low = -1; high = 1; }
-    if (plot.switch) { low = 0; high = 1; }
+    if (plot.switch || plot.key === 'busy') { low = 0; high = 1; }
     if (plot.key === 'power') { low = Math.min(low, -1); high = Math.max(high, 1); }
     if (low > 0) low = 0;
     if (high < 0) high = 0;
@@ -408,6 +411,7 @@
     }
     plot.range.textContent = plot.key === 'stop' ? 'lower · none · upper'
       : plot.switch ? 'open · pressed'
+      : plot.key === 'busy' ? 'no · yes'
       : fixed(low, plot.digits === 3 ? 2 : 1) + ' to ' + fixed(high, plot.digits === 3 ? 2 : 1);
   }
 
@@ -446,6 +450,8 @@
         row.value.textContent = one ? (one.pressed ? 'Pressed' : 'Open') : '—';
       } else if (row.key === 'stop') {
         row.value.textContent = reading ? (reading.stop === 'none' ? 'No' : 'Its ' + reading.stop + ' stop') : '—';
+      } else if (row.key === 'busy') {
+        row.value.textContent = reading ? (reading.busy ? 'Yes' : 'No') : '—';
       } else {
         row.value.textContent = reading ? fixed(reading[row.key], row.digits) + (row.unit ? ' ' + row.unit : '') : '—';
       }

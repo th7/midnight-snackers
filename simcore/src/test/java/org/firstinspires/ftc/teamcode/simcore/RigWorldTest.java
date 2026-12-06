@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.simcore;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.util.HashMap;
@@ -27,7 +28,12 @@ public class RigWorldTest {
         asked.put(
                 ARM,
                 new RigWorld.Asked(
-                        new HubPort.Wrote(type, Sense.FORWARD, RunMode.RUN_WITHOUT_ENCODER, new Written.Powered(power)),
+                        new HubPort.Wrote(
+                                type,
+                                Sense.FORWARD,
+                                RunMode.RUN_WITHOUT_ENCODER,
+                                new Written.Powered(power),
+                                new HubPort.Target(0, TargetTolerance.sdkDefault())),
                         zeroPower));
         return asked;
     }
@@ -54,6 +60,7 @@ public class RigWorldTest {
         assertEquals(0, reading.power(), 0);
         assertEquals(0, reading.amps(), 0);
         assertEquals(HardStop.LOWER, reading.stop());
+        assertFalse(reading.busy());
     }
 
     @Test
@@ -109,9 +116,11 @@ public class RigWorldTest {
                 15);
 
         Encoder hd = raised.reports(powered(MotorType.ULTRAPLANETARY_HD_HEX, 0.5, ZeroPower.BRAKE))
-                .get(ARM);
-        Encoder coreHex =
-                core.reports(powered(MotorType.CORE_HEX, 1, ZeroPower.BRAKE)).get(ARM);
+                .get(ARM)
+                .encoder();
+        Encoder coreHex = core.reports(powered(MotorType.CORE_HEX, 1, ZeroPower.BRAKE))
+                .get(ARM)
+                .encoder();
 
         assertEquals(60 * 28 * 120 / 360, hd.position());
         assertEquals(0, hd.velocity(), 0);
@@ -128,24 +137,65 @@ public class RigWorldTest {
         assertEquals(0, only(after).power(), 0);
     }
 
-    @Test
-    public void aRunModeTheHubCannotRunIsRefusedNamingTheRule() {
+    private static Map<DeviceName, RigWorld.Asked> toPosition(DeviceName motor, int ticks, double power) {
         Map<DeviceName, RigWorld.Asked> asked = new HashMap<>();
         asked.put(
-                ARM,
+                motor,
                 new RigWorld.Asked(
                         new HubPort.Wrote(
                                 MotorType.ULTRAPLANETARY_HD_HEX,
                                 Sense.FORWARD,
                                 RunMode.RUN_TO_POSITION,
-                                new Written.Powered(0.5)),
+                                new Written.Powered(power),
+                                new HubPort.Target(ticks, TargetTolerance.sdkDefault())),
                         ZeroPower.BRAKE));
+        return asked;
+    }
 
-        String refused = RigWorld.of(rigOf(RevMotor.HD_HEX, RaiseDirection.RAISES))
-                .step(asked, LOOP)
-                .fold(world -> "accepted", rule -> rule);
+    @Test
+    public void inRunToPositionAnArmMovesToItsTargetAndSettlesThereNoLongerBusy() {
+        Map<DeviceName, RigWorld.Asked> asked = toPosition(ARM, 300, 0.6);
+        RigWorld world = RigWorld.of(rigOf(RevMotor.HD_HEX, RaiseDirection.RAISES));
 
-        assertTrue(refused, refused.startsWith("arm: the simulator does not run a motor in RUN_TO_POSITION yet"));
+        RigWorld moving = run(world, asked, 0.1);
+        RigWorld settled = run(world, asked, 3);
+        RigWorld later = run(settled, asked, 2);
+
+        assertTrue(moving.reports(asked).get(ARM).busy());
+        assertTrue(only(moving).busy());
+        assertTrue(only(moving).degreesPerSecond() + " deg/s", only(moving).degreesPerSecond() > 0);
+        for (RigWorld still : List.of(settled, later)) {
+            RigWorld.Reported reported = still.reports(asked).get(ARM);
+            assertEquals(300, reported.encoder().position(), 5);
+            assertEquals(0, reported.encoder().velocity(), 0);
+            assertFalse(reported.busy());
+            assertFalse(only(still).busy());
+            assertEquals(HardStop.NONE, only(still).stop());
+        }
+    }
+
+    @Test
+    public void inRunToPositionATargetBeyondAStopDrivesTheArmIntoItWhereItStallsStillBusy() {
+        Map<DeviceName, RigWorld.Asked> asked = toPosition(ARM, 3000, 0.6);
+
+        RigWorld stalled = run(RigWorld.of(rigOf(RevMotor.HD_HEX, RaiseDirection.RAISES)), asked, 5);
+
+        assertEquals(HardStop.UPPER, only(stalled).stop());
+        assertEquals(90, only(stalled).degrees(), 1e-9);
+        assertEquals(8.5, only(stalled).amps(), 1e-9);
+        assertEquals(
+                120 * 28 * 60 / 360, stalled.reports(asked).get(ARM).encoder().position());
+        assertTrue(stalled.reports(asked).get(ARM).busy());
+        assertTrue(only(stalled).busy());
+    }
+
+    @Test
+    public void outsideRunToPositionAMotorIsNeverBusy() {
+        Map<DeviceName, RigWorld.Asked> asked = powered(MotorType.ULTRAPLANETARY_HD_HEX, 0.5, ZeroPower.BRAKE);
+
+        RigWorld raised = run(RigWorld.of(rigOf(RevMotor.HD_HEX, RaiseDirection.RAISES)), asked, 1);
+
+        assertFalse(raised.reports(asked).get(ARM).busy());
     }
 
     private static final DeviceName LIFT = Valid.value(DeviceName.of("lift"));
@@ -171,7 +221,8 @@ public class RigWorldTest {
                                 MotorType.ULTRAPLANETARY_HD_HEX,
                                 Sense.FORWARD,
                                 RunMode.RUN_WITHOUT_ENCODER,
-                                new Written.Powered(power)),
+                                new Written.Powered(power),
+                                new HubPort.Target(0, TargetTolerance.sdkDefault())),
                         ZeroPower.BRAKE));
         return asked;
     }
@@ -220,9 +271,21 @@ public class RigWorldTest {
     public void aLiftsMotorReportsTheMotorShaftWoundOntoTheSpool() {
         RigWorld raised = run(RigWorld.of(aLiftWithSwitches(0)), liftPowered(1), 3);
 
-        Encoder lift = raised.reports(liftPowered(1)).get(LIFT);
+        Encoder lift = raised.reports(liftPowered(1)).get(LIFT).encoder();
 
         assertEquals(Math.round(0.6 / (Math.PI * 0.04) * 20 * 28), lift.position());
+    }
+
+    @Test
+    public void inRunToPositionALiftRunsItsCarriageToItsTargetAndSettlesThereNoLongerBusy() {
+        Map<DeviceName, RigWorld.Asked> asked = toPosition(LIFT, 2000, 0.6);
+
+        RigWorld settled = run(RigWorld.of(aLiftWithSwitches(0)), asked, 4);
+
+        assertEquals(2000, settled.reports(asked).get(LIFT).encoder().position(), 5);
+        assertFalse(settled.reports(asked).get(LIFT).busy());
+        assertFalse(settled.lifts().get(0).busy());
+        assertEquals(HardStop.NONE, settled.lifts().get(0).stop());
     }
 
     @Test

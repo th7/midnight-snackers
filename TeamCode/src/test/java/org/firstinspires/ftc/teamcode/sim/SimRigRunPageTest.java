@@ -18,6 +18,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.firstinspires.ftc.teamcode.sim.TestTeleOps.ArmHalfUpTeleOp;
 import org.firstinspires.ftc.teamcode.sim.TestTeleOps.ArmLetGoTeleOp;
+import org.firstinspires.ftc.teamcode.sim.TestTeleOps.ArmToThreeHundredTeleOp;
 import org.firstinspires.ftc.teamcode.simcore.RigName;
 import org.junit.After;
 import org.junit.Rule;
@@ -85,6 +86,7 @@ public class SimRigRunPageTest {
                 "Lift down to its switch",
                 new SimRigTest.LowersTheLiftUntilItsSwitch(),
                 aLiftWithASwitchAtItsLowerStop());
+        SimRecording toPosition = ranOnARig("Arm to 300", new ArmToThreeHundredTeleOp(), armTestStartingAt(-30));
         SimRecording starting = new SimRecording("Arm half up", SimCatalog.TELEOP);
         starting.madeOn(raised.madeOn());
         starting.onARig(armTestStartingAt(-30));
@@ -99,6 +101,7 @@ public class SimRigRunPageTest {
         answers.add("raised", recordingIn(SimReplayPage.written(raised)));
         answers.add("fell", recordingIn(SimReplayPage.written(fell)));
         answers.add("lowered", recordingIn(SimReplayPage.written(lowered)));
+        answers.add("toPosition", recordingIn(SimReplayPage.written(toPosition)));
         return new GsonBuilder().serializeNulls().create().toJson(answers);
     }
 
@@ -128,6 +131,30 @@ public class SimRigRunPageTest {
         assertEquals(0, lift.get("m").getAsDouble(), 0);
         assertEquals("liftDown", liftDown.get("name").getAsString());
         assertTrue(liftDown.get("pressed").getAsBoolean());
+    }
+
+    @Test
+    public void anArmRunToThreeHundredTicksIsBusyUntilItSettlesThereInItsRunsPage() throws IOException {
+        JsonObject answers = new Gson().fromJson(whatTheBenchAnswersTheRun(), JsonObject.class);
+
+        JsonObject toPosition = answers.getAsJsonObject("toPosition");
+        JsonObject first = armAt(toPosition, 1);
+        JsonObject last = lastArm(toPosition);
+        assertTrue(first.get("busy").getAsBoolean());
+        assertEquals(false, last.get("busy").getAsBoolean());
+        assertEquals(-30 + 300 * 360.0 / (28 * 60), last.get("deg").getAsDouble(), 5 * 360.0 / (28 * 60));
+        assertEquals("none", last.get("stop").getAsString());
+    }
+
+    private static JsonObject armAt(JsonObject recording, int tick) {
+        return recording
+                .getAsJsonArray("ticks")
+                .get(tick)
+                .getAsJsonObject()
+                .getAsJsonObject("rig")
+                .getAsJsonArray("arms")
+                .get(0)
+                .getAsJsonObject();
     }
 
     private static JsonObject lastArm(JsonObject recording) {

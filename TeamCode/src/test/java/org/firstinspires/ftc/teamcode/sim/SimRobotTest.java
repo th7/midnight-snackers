@@ -112,6 +112,19 @@ public class SimRobotTest {
     }
 
     @Test
+    public void reginaldsHubStillRefusesToRunAMotorToAPosition() {
+        sim.intake.setTargetPosition(300);
+        sim.intake.setMode(DcMotor.RunMode.RUN_TO_POSITION);
+        sim.intake.setPower(0.6);
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> sim.step(0.02));
+
+        assertTrue(
+                refused.getMessage(),
+                refused.getMessage().startsWith("the simulator does not run a motor in RUN_TO_POSITION yet"));
+    }
+
+    @Test
     public void aMotorTurningItsOwnEncoderCountsTheTicksItTurns() {
         sim.intake.setPower(1);
         sim.step(2.0);

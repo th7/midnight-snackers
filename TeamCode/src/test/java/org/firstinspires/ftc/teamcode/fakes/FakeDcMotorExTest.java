@@ -1,9 +1,14 @@
 package org.firstinspires.ftc.teamcode.fakes;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 import com.qualcomm.robotcore.hardware.DcMotor;
 import java.util.List;
+import org.firstinspires.ftc.teamcode.simcore.HubPort;
+import org.firstinspires.ftc.teamcode.simcore.TargetTolerance;
 import org.firstinspires.ftc.teamcode.simcore.Written;
 import org.junit.Test;
 
@@ -90,5 +95,57 @@ public class FakeDcMotorExTest {
 
         motor.setPower(0.2);
         assertEquals(new Written.Powered(0.2), motor.written());
+    }
+
+    private static final String SDK_TARGET =
+            "the SDK's DcMotorImplEx (RobotCore 11.2.1) starts at LynxConstants.DEFAULT_TARGET_POSITION_TOLERANCE, 5,"
+                    + " and sends the tolerance with each setTargetPosition, which LynxSetMotorTargetPositionCommand"
+                    + " refuses outside 0 to 65535";
+
+    @Test
+    public void aMotorsTargetToleranceStartsAtTheSdksDefault() {
+        FakeDcMotorEx motor = new FakeDcMotorEx();
+
+        assertEquals(SDK_TARGET, 5, motor.getTargetPositionTolerance());
+        assertEquals(SDK_TARGET, new HubPort.Target(0, TargetTolerance.sdkDefault()), motor.target());
+    }
+
+    @Test
+    public void theHubIsGivenTheToleranceSetWhenTheTargetWasSet() {
+        FakeDcMotorEx motor = new FakeDcMotorEx();
+
+        motor.setTargetPositionTolerance(20);
+        motor.setTargetPosition(300);
+        motor.setTargetPositionTolerance(40);
+
+        assertEquals(SDK_TARGET, 40, motor.getTargetPositionTolerance());
+        assertEquals(SDK_TARGET, 300, motor.getTargetPosition());
+        assertEquals(SDK_TARGET, 20, motor.target().tolerance().ticks());
+        assertEquals(SDK_TARGET, 300, motor.target().ticks());
+    }
+
+    @Test
+    public void aTargetSetWithAToleranceTheHubCannotCarryIsRefusedNamingTheRule() {
+        FakeDcMotorEx motor = new FakeDcMotorEx();
+        motor.setTargetPositionTolerance(-1);
+
+        IllegalArgumentException refused =
+                assertThrows(IllegalArgumentException.class, () -> motor.setTargetPosition(300));
+
+        assertEquals(
+                SDK_TARGET, "a target position's tolerance is from 0 to 65535 ticks, not -1", refused.getMessage());
+    }
+
+    @Test
+    public void aMotorIsBusyAsItsHubSaysWhenAsked() {
+        FakeDcMotorEx motor = new FakeDcMotorEx();
+        assertFalse(motor.isBusy());
+        boolean[] atTarget = {false};
+
+        motor.busyAsTheHubSays(() -> !atTarget[0]);
+
+        assertTrue(motor.isBusy());
+        atTarget[0] = true;
+        assertFalse(motor.isBusy());
     }
 }

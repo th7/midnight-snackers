@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.simcore;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -15,12 +16,29 @@ public class HubPortTest {
                     + " type's achievable ticks/s, a written velocity is rounded and clipped to 32767, and a mode"
                     + " change reissues the target as the power it stands for";
 
+    private static final HubPort.Target NO_TARGET = new HubPort.Target(0, TargetTolerance.sdkDefault());
+
     private static HubPort.Wrote wrote(Sense direction, RunMode mode, Written written) {
-        return new HubPort.Wrote(MotorType.ULTRAPLANETARY_HD_HEX, direction, mode, written);
+        return new HubPort.Wrote(MotorType.ULTRAPLANETARY_HD_HEX, direction, mode, written, NO_TARGET);
+    }
+
+    private static HubPort.Wrote toPosition(Sense direction, Written written, int ticks) {
+        return new HubPort.Wrote(
+                MotorType.ULTRAPLANETARY_HD_HEX,
+                direction,
+                RunMode.RUN_TO_POSITION,
+                written,
+                new HubPort.Target(ticks, TargetTolerance.sdkDefault()));
     }
 
     private static HubPort.Driven driven(HubPort.Wrote wrote, HubPort.State state, Count measured) {
-        return Valid.value(HubPort.drive(wrote, state, measured, STEP));
+        return Valid.value(HubPort.drive(wrote, HubPort.PositionLoop.REFUSED, state, measured, STEP));
+    }
+
+    private static double onARig(HubPort.Wrote wrote, Count measured) {
+        return Valid.value(HubPort.drive(wrote, HubPort.PositionLoop.CLOSED, HubPort.State.fresh(), measured, STEP))
+                .power()
+                .value();
     }
 
     private static double power(HubPort.Wrote wrote, double measuredTicksPerSecond) {
@@ -94,14 +112,80 @@ public class HubPortTest {
     }
 
     @Test
-    public void runToPositionIsRefusedNamingItself() {
+    public void runToPositionIsRefusedNamingItselfWhereTheHubClosesNoPositionLoop() {
         assertRejected(
                 "RUN_TO_POSITION",
                 HubPort.drive(
-                        wrote(Sense.FORWARD, RunMode.RUN_TO_POSITION, new Written.Powered(0.5)),
+                        toPosition(Sense.FORWARD, new Written.Powered(0.5), 300),
+                        HubPort.PositionLoop.REFUSED,
                         HubPort.State.fresh(),
                         Count.none(),
                         STEP));
+    }
+
+    @Test
+    public void inRunToPositionTheHubDrivesTowardTheTargetAndAsksNothingAtIt() {
+        HubPort.Wrote toThreeHundred = toPosition(Sense.FORWARD, new Written.Powered(0.6), 300);
+
+        assertTrue(onARig(toThreeHundred, new Count(0, 0)) > 0);
+        assertEquals(0, onARig(toThreeHundred, new Count(300, 0)), 0);
+        assertTrue(onARig(toThreeHundred, new Count(400, 0)) < 0);
+    }
+
+    @Test
+    public void inRunToPositionTheHubSlowsAsTheTargetNears() {
+        HubPort.Wrote toThreeHundred = toPosition(Sense.FORWARD, new Written.Powered(1), 300);
+
+        double far = onARig(toThreeHundred, new Count(0, 0));
+        double near = onARig(toThreeHundred, new Count(290, 0));
+
+        assertTrue(near + " near, " + far + " far", near > 0 && near < far);
+    }
+
+    @Test
+    public void inRunToPositionThePowerWrittenCapsTheSpeedTheHubAsksFor() {
+        HubPort.Wrote atFullPower = toPosition(Sense.FORWARD, new Written.Powered(1), 30000);
+        HubPort.Wrote atAVelocity = toPosition(Sense.FORWARD, new Written.AtVelocity(1000), 30000);
+        HubPort.Wrote backwardPower = toPosition(Sense.FORWARD, new Written.Powered(-1), 30000);
+
+        assertEquals(SDK_LYNX, 0, onARig(atFullPower, new Count(0, 2380)), 0);
+        assertTrue(SDK_LYNX, onARig(atFullPower, new Count(0, 2400)) < 0);
+        assertEquals(SDK_LYNX, 0, onARig(atAVelocity, new Count(0, 1000)), 0);
+        assertTrue(SDK_LYNX, onARig(atAVelocity, new Count(0, 1020)) < 0);
+        assertEquals(SDK_LYNX, 0, onARig(backwardPower, new Count(0, 2380)), 0);
+    }
+
+    @Test
+    public void inRunToPositionTheTargetIsCountedAsTheCodeReadsTheEncoder() {
+        HubPort.Wrote reversed = toPosition(Sense.REVERSE, new Written.Powered(0.6), 300);
+
+        assertEquals(SDK_DIRECTION, 0, onARig(reversed, new Count(-300, 0)), 0);
+        assertTrue(SDK_DIRECTION, onARig(reversed, new Count(0, 0)) < 0);
+    }
+
+    @Test
+    public void theMotorIsBusyInRunToPositionUntilItsCountIsWithinTheToleranceOfTheTarget() {
+        HubPort.Wrote toThreeHundred = toPosition(Sense.FORWARD, new Written.Powered(0.6), 300);
+        HubPort.Wrote looser = new HubPort.Wrote(
+                MotorType.ULTRAPLANETARY_HD_HEX,
+                Sense.FORWARD,
+                RunMode.RUN_TO_POSITION,
+                new Written.Powered(0.6),
+                new HubPort.Target(300, Valid.value(TargetTolerance.of(20))));
+
+        assertTrue(HubPort.busy(toThreeHundred, HubPort.State.fresh(), new Count(294, 0)));
+        assertFalse(HubPort.busy(toThreeHundred, HubPort.State.fresh(), new Count(295, 0)));
+        assertFalse(HubPort.busy(toThreeHundred, HubPort.State.fresh(), new Count(305, 0)));
+        assertTrue(HubPort.busy(toThreeHundred, HubPort.State.fresh(), new Count(306, 0)));
+        assertFalse(HubPort.busy(looser, HubPort.State.fresh(), new Count(280, 0)));
+        assertTrue(HubPort.busy(looser, HubPort.State.fresh(), new Count(279, 0)));
+    }
+
+    @Test
+    public void aMotorOutsideRunToPositionIsNeverBusy() {
+        HubPort.Wrote running = wrote(Sense.FORWARD, RunMode.RUN_USING_ENCODER, new Written.Powered(0.6));
+
+        assertFalse(HubPort.busy(running, HubPort.State.fresh(), new Count(5000, 0)));
     }
 
     @Test

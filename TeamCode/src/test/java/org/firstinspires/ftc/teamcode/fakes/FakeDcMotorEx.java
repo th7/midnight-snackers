@@ -7,8 +7,11 @@ import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigurationType;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
+import org.firstinspires.ftc.teamcode.simcore.HubPort;
+import org.firstinspires.ftc.teamcode.simcore.TargetTolerance;
 import org.firstinspires.ftc.teamcode.simcore.Written;
 
 public class FakeDcMotorEx implements DcMotorEx {
@@ -19,6 +22,9 @@ public class FakeDcMotorEx implements DcMotorEx {
     public double measuredVelocity = 0;
     public int currentPosition = 0;
     public int targetPosition = 0;
+    private BooleanSupplier busy = () -> false;
+    private int targetPositionTolerance = TargetTolerance.sdkDefault().ticks();
+    private HubPort.Target target = new HubPort.Target(0, TargetTolerance.sdkDefault());
     private RunMode mode = RunMode.RUN_WITHOUT_ENCODER;
     private Direction direction = Direction.FORWARD;
     private ZeroPowerBehavior zeroPowerBehavior = ZeroPowerBehavior.UNKNOWN;
@@ -100,11 +106,17 @@ public class FakeDcMotorEx implements DcMotorEx {
     }
 
     @Override
-    public void setTargetPositionTolerance(int tolerance) {}
+    public void setTargetPositionTolerance(int tolerance) {
+        targetPositionTolerance = tolerance;
+    }
 
     @Override
     public int getTargetPositionTolerance() {
-        return 0;
+        return targetPositionTolerance;
+    }
+
+    public HubPort.Target target() {
+        return target;
     }
 
     @Override
@@ -163,6 +175,10 @@ public class FakeDcMotorEx implements DcMotorEx {
 
     @Override
     public void setTargetPosition(int position) {
+        target = new HubPort.Target(
+                position, TargetTolerance.of(targetPositionTolerance).fold(tolerance -> tolerance, rule -> {
+                    throw new IllegalArgumentException(rule);
+                }));
         targetPosition = position;
     }
 
@@ -173,7 +189,11 @@ public class FakeDcMotorEx implements DcMotorEx {
 
     @Override
     public boolean isBusy() {
-        return false;
+        return busy.getAsBoolean();
+    }
+
+    public void busyAsTheHubSays(BooleanSupplier hub) {
+        busy = hub;
     }
 
     @Override

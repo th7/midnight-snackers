@@ -12,6 +12,8 @@ public final class RigWorld {
 
     public record Asked(HubPort.Wrote wrote, ZeroPower zeroPower) {}
 
+    public record Reported(Encoder encoder, boolean busy) {}
+
     public record ArmReading(
             MechanismName name,
             DeviceName motor,
@@ -19,7 +21,8 @@ public final class RigWorld {
             double degreesPerSecond,
             double power,
             double amps,
-            HardStop stop) {}
+            HardStop stop,
+            boolean busy) {}
 
     public record LiftReading(
             MechanismName name,
@@ -28,7 +31,8 @@ public final class RigWorld {
             double metresPerSecond,
             double power,
             double amps,
-            HardStop stop) {}
+            HardStop stop,
+            boolean busy) {}
 
     public record SwitchReading(DeviceName name, MechanismName mechanism, HardStop at, boolean pressed) {}
 
@@ -87,7 +91,13 @@ public final class RigWorld {
     }
 
     private record Moving(
-            Rig.Mechanism mechanism, Body body, HubPort.State port, Power applied, double amps, HardStop stop) {
+            Rig.Mechanism mechanism,
+            Body body,
+            HubPort.State port,
+            Power applied,
+            double amps,
+            HardStop stop,
+            boolean busy) {
         private Sense operational() {
             return HubPort.operational(body.motor().motor().configuredAs().declared(), Sense.FORWARD);
         }
@@ -108,23 +118,35 @@ public final class RigWorld {
                             body.motor().motor().configuredAs(),
                             Sense.FORWARD,
                             RunMode.RUN_WITHOUT_ENCODER,
-                            new Written.Powered(0)),
+                            new Written.Powered(0),
+                            new HubPort.Target(0, TargetTolerance.sdkDefault())),
                     ZeroPower.UNKNOWN);
         }
 
         private Checked<Moving> step(Map<DeviceName, Asked> asked, Seconds dt) {
             Asked given = askedOf(asked);
-            return HubPort.drive(given.wrote(), port, raw(), dt)
+            return HubPort.drive(given.wrote(), HubPort.PositionLoop.CLOSED, port, raw(), dt)
                     .fold(
                             driven -> {
                                 Power turning = Power.clamped(
                                         operational().of(driven.power().value()));
                                 MotorDrive drive = MotorDrive.of(turning, given.zeroPower(), BATTERY_VOLTS);
                                 Moved moved = body.step(drive, dt);
-                                return Checked.ok(new Moving(
-                                        mechanism, moved.body(), driven.next(), turning, moved.amps(), moved.stop()));
+                                Moving next = new Moving(
+                                        mechanism,
+                                        moved.body(),
+                                        driven.next(),
+                                        turning,
+                                        moved.amps(),
+                                        moved.stop(),
+                                        false);
+                                return Checked.ok(next.busyAs(given.wrote()));
                             },
                             rule -> Checked.rejected(mechanism.name().name() + ": " + rule));
+        }
+
+        private Moving busyAs(HubPort.Wrote wrote) {
+            return new Moving(mechanism, body, port, applied, amps, stop, HubPort.busy(wrote, port, raw()));
         }
     }
 
@@ -145,7 +167,8 @@ public final class RigWorld {
                         HubPort.State.fresh(),
                         Power.none(),
                         0,
-                        arm.arm().stopAt(start)));
+                        arm.arm().stopAt(start),
+                        false));
             } else if (mechanism instanceof Rig.LiftMechanism lift) {
                 Lift.State start = lift.lift().start();
                 moving.add(new Moving(
@@ -154,7 +177,8 @@ public final class RigWorld {
                         HubPort.State.fresh(),
                         Power.none(),
                         0,
-                        lift.lift().stopAt(start)));
+                        lift.lift().stopAt(start),
+                        false));
             }
         }
         return new RigWorld(List.copyOf(moving));
@@ -184,12 +208,14 @@ public final class RigWorld {
         return after;
     }
 
-    public Map<DeviceName, Encoder> reports(Map<DeviceName, Asked> asked) {
-        Map<DeviceName, Encoder> reports = new HashMap<>();
+    public Map<DeviceName, Reported> reports(Map<DeviceName, Asked> asked) {
+        Map<DeviceName, Reported> reports = new HashMap<>();
         for (Moving one : moving) {
+            HubPort.Wrote wrote = one.askedOf(asked).wrote();
             reports.put(
                     one.body().motor().name(),
-                    HubPort.reports(one.askedOf(asked).wrote(), one.port(), one.raw()));
+                    new Reported(
+                            HubPort.reports(wrote, one.port(), one.raw()), HubPort.busy(wrote, one.port(), one.raw())));
         }
         return reports;
     }
@@ -209,7 +235,8 @@ public final class RigWorld {
                         StrictMath.toDegrees(arm.state().radiansPerSecond()),
                         one.applied().value(),
                         one.amps(),
-                        one.stop()));
+                        one.stop(),
+                        one.busy()));
             }
         }
         return readings;
@@ -226,7 +253,8 @@ public final class RigWorld {
                         lift.state().metresPerSecond(),
                         one.applied().value(),
                         one.amps(),
-                        one.stop()));
+                        one.stop(),
+                        one.busy()));
             }
         }
         return readings;

@@ -1346,7 +1346,20 @@ encoder port reads, a PI loop whose gains (P 4e-4 power per tick/s, I 1.6e-3 pow
 per tick) are fitted to the same recording, since the firmware's own scaling of
 the `p=10 i=3` it declares is not published. A port reading its own motor settles
 at the target; one reading a dead wheel or nothing runs away toward full power, as
-on the robot.
+on the robot. On a **rig**'s hub, `RUN_TO_POSITION` closes a position loop on the
+port's count as the code reads it: the target the code set, less that count, times
+10 ticks/s per tick, is the velocity the velocity loop is asked for, no faster in
+either direction than the power or velocity written stands for. The firmware's
+position gain is not published either, so 10 is the simulator's own, chosen to
+settle an arm without hunting. The motor is busy while it is in `RUN_TO_POSITION`
+and its count is further from the target than the tolerance, which is the one the
+motor had when the code last set its target (5 ticks unless the code set one, 0 to
+65535); outside `RUN_TO_POSITION` it is never busy. An arm overshoots a little as
+the velocity loop's integral unwinds, so it can pass through the tolerance, stop being
+busy for a loop or two, and be busy again on its way back before it settles. A target beyond a stop drives
+the mechanism into it, where it stalls, draws stall current and stays busy.
+Reginald's hub refuses `RUN_TO_POSITION`. Classes: `HubPort`, `HubPort.PositionLoop`,
+`TargetTolerance`.
 
 **Directions** — Which way positive power turns each mechanism's pieces, with the
 SDK's motor direction left forward: each **drivebase** motor's wheel, `left_front`
@@ -1412,8 +1425,8 @@ replay, where one kept in the launcher is marked. Classes: `Launch`, with `Launc
 and `Launch.Decision`, in the **core**; `SimRobot.launches`.
 Each port reports its count as the SDK does: negated for a reversed motor,
 velocity in twenty-tick steps, zeroed while in `STOP_AND_RESET_ENCODER`.
-`RUN_TO_POSITION` is refused. The loop's gains are the simulator's own; the hub
-firmware's are not published. A motor that turns only itself, such as the intake,
+Reginald's hub refuses `RUN_TO_POSITION`, which only a **rig**'s runs. The loop's
+gains are the simulator's own; the hub firmware's are not published. A motor that turns only itself, such as the intake,
 spins as its type does free (the UltraPlanetary HD Hex's 2800
 ticks/s at 12 V), reached over a tenth of a second; a **flywheel**'s motor spins
 on its own true feedforward instead. The loop's integral winds up while a heavy
@@ -2245,7 +2258,8 @@ Classes: `SimRigs`; `tools/browser/rig.mjs`, `tools/browser/rig-run.mjs`.
 **Run on a rig** — A **run** whose world is a **rig** rather than Reginald on
 the field: no noise, a steady 12 V battery and a twenty-millisecond loop, each
 arm's and lift's motor written and read through its hub port as on the robot,
-and each **limit switch** read as a touch sensor in the hardware map. It is no
+`RUN_TO_POSITION` included, which the **hub** runs on a rig and refuses on
+Reginald, and each **limit switch** read as a touch sensor in the hardware map. It is no
 match, so it has no period, and goes on until the op mode ends or Stop. Classes:
 `SimRig`, `RigWorld`, `SimWorld`.
 
@@ -2258,7 +2272,7 @@ name, and listed on the **rig run page**.
 and each lift drawn from the side between its stops, the lift's carriage on its
 travel, with each **limit switch** marked on its tile and lit while pressed;
 plots over the run of the chosen mechanism's angle and angular velocity, or
-height and velocity, its power, current and whether it is at a stop, and of each
-of its switches pressed or open; a time to scrub and play; and the **idle
-devices**. It reads the same **source** as the replay page, and a
+height and velocity, its power, current, whether it is at a stop and whether its
+motor is busy, and of each of its switches pressed or open; a time to scrub and
+play; and the **idle devices**. It reads the same **source** as the replay page, and a
 run on a rig is shown on it rather than on the field. File: `rig-run.html`.

@@ -62,6 +62,32 @@ public class SimRigTest {
         }
     }
 
+    static final class RunsTheArmTo extends OpMode {
+        private final int target;
+        DcMotorEx arm;
+        final List<Boolean> busy = new ArrayList<>();
+        final List<Integer> position = new ArrayList<>();
+
+        RunsTheArmTo(int target) {
+            this.target = target;
+        }
+
+        @Override
+        public void init() {
+            arm = hardwareMap.get(DcMotorEx.class, "arm");
+            arm.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            arm.setTargetPosition(target);
+            arm.setMode(DcMotor.RunMode.RUN_TO_POSITION);
+            arm.setPower(0.6);
+        }
+
+        @Override
+        public void loop() {
+            busy.add(arm.isBusy());
+            position.add(arm.getCurrentPosition());
+        }
+    }
+
     static Rig rigStartingAt(double degrees) {
         return Valid.value(SimRigs.read(AN_ARM.replace("START", String.valueOf(degrees))));
     }
@@ -242,6 +268,37 @@ public class SimRigTest {
         assertEquals(
                 "REV Robotics UltraPlanetary HD Hex Motor",
                 opMode.arm.getMotorType().getName());
+    }
+
+    @Test
+    public void anArmRunToAPositionMovesThereAndSettlesWithinTwoSecondsBusyUntilItStaysWithinTolerance() {
+        RunsTheArmTo opMode = new RunsTheArmTo(300);
+
+        List<SimRecording.Tick> ticks = run(rigStartingAt(-30), opMode, 4);
+
+        assertTrue(opMode.busy.get(0));
+        int settled = opMode.busy.lastIndexOf(true) + 1;
+        assertTrue(opMode.busy.toString(), settled < 100);
+        for (int read : opMode.position.subList(settled, opMode.position.size())) {
+            assertEquals(300, read, 5);
+        }
+        RigWorld.ArmReading last = armAt(ticks.get(ticks.size() - 1));
+        assertEquals(-30 + 300 * 360.0 / (28 * 60), last.degrees(), 5 * 360.0 / (28 * 60));
+        assertEquals(0, last.degreesPerSecond(), 1);
+        assertEquals(HardStop.NONE, last.stop());
+    }
+
+    @Test
+    public void anArmRunToAPositionBeyondItsStopStallsThereDrawingStallCurrentAndStaysBusy() {
+        RunsTheArmTo opMode = new RunsTheArmTo(3000);
+
+        List<SimRecording.Tick> ticks = run(rigStartingAt(-30), opMode, 5);
+
+        RigWorld.ArmReading last = armAt(ticks.get(ticks.size() - 1));
+        assertEquals(HardStop.UPPER, last.stop());
+        assertEquals(8.5, last.amps(), 1e-9);
+        assertEquals(560, opMode.arm.getCurrentPosition());
+        assertTrue(opMode.busy.stream().allMatch(busy -> busy));
     }
 
     @Test

@@ -428,6 +428,7 @@ public final class SimRunStream {
             arm.add("power", GSON.toJsonTree(reading.power()));
             arm.add("amps", GSON.toJsonTree(reading.amps()));
             arm.addProperty("stop", reading.stop().name().toLowerCase(Locale.ROOT));
+            arm.addProperty("busy", reading.busy());
             arms.add(arm);
         }
         rig.add("arms", arms);
@@ -441,6 +442,7 @@ public final class SimRunStream {
             lift.add("power", GSON.toJsonTree(reading.power()));
             lift.add("amps", GSON.toJsonTree(reading.amps()));
             lift.addProperty("stop", reading.stop().name().toLowerCase(Locale.ROOT));
+            lift.addProperty("busy", reading.busy());
             lifts.add(lift);
         }
         rig.add("lifts", lifts);

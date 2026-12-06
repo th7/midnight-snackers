@@ -812,7 +812,8 @@ public class SimRobot implements SimWorld {
 
     private void driveThePorts(Seconds dt) {
         for (String name : devices.motorsCommittedAs()) {
-            HubPort.Driven driven = refusedIfNot(HubPort.drive(wrote(name), ports.get(name), counted.get(name), dt));
+            HubPort.Driven driven = refusedIfNot(
+                    HubPort.drive(wrote(name), HubPort.PositionLoop.REFUSED, ports.get(name), counted.get(name), dt));
             ports.put(name, driven.next());
             applied.put(name, driven.power());
         }
@@ -934,7 +935,8 @@ public class SimRobot implements SimWorld {
 
     private HubPort.Wrote wrote(String name) {
         FakeDcMotorEx motor = devices.motor(name);
-        return new HubPort.Wrote(devices.typeOf(name), senseOf(motor), runMode(motor.getMode()), motor.written());
+        return new HubPort.Wrote(
+                devices.typeOf(name), senseOf(motor), runMode(motor.getMode()), motor.written(), motor.target());
     }
 
     private static RunMode runMode(DcMotor.RunMode mode) {

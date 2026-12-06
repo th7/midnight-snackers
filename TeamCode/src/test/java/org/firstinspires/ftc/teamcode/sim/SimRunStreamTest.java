@@ -446,7 +446,8 @@ public class SimRunStreamTest {
                                         -0.0567,
                                         -0.5,
                                         1.5,
-                                        HardStop.NONE)),
+                                        HardStop.NONE,
+                                        true)),
                                 List.of(new RigWorld.SwitchReading(
                                         Valid.value(DeviceName.of("liftDown")),
                                         Valid.value(MechanismName.of("lift")),
@@ -459,7 +460,7 @@ public class SimRunStreamTest {
 
         assertEquals(
                 "{\"arms\":[],\"lifts\":[{\"name\":\"lift\",\"motor\":\"lift\",\"m\":0.123,\"mPerS\":-0.057,"
-                        + "\"power\":-0.5,\"amps\":1.5,\"stop\":\"none\"}],\"switches\":[{\"name\":\"liftDown\","
+                        + "\"power\":-0.5,\"amps\":1.5,\"stop\":\"none\",\"busy\":true}],\"switches\":[{\"name\":\"liftDown\","
                         + "\"mechanism\":\"lift\",\"at\":\"lower\",\"pressed\":false}],\"idled\":[]}",
                 heard.ticks.get(0).getAsJsonObject("rig").toString());
     }
@@ -477,7 +478,8 @@ public class SimRunStreamTest {
                                         -45.6789,
                                         0.5,
                                         3.21,
-                                        HardStop.NONE)),
+                                        HardStop.NONE,
+                                        true)),
                                 List.of(),
                                 List.of()),
                         List.of("DcMotorEx leftFront"))
@@ -491,7 +493,7 @@ public class SimRunStreamTest {
         assertFalse(tick.has("mechanisms"));
         assertEquals(
                 "{\"arms\":[{\"name\":\"arm\",\"motor\":\"arm\",\"deg\":12.346,\"degPerS\":-45.679,"
-                        + "\"power\":0.5,\"amps\":3.21,\"stop\":\"none\"}],\"lifts\":[],\"switches\":[],"
+                        + "\"power\":0.5,\"amps\":3.21,\"stop\":\"none\",\"busy\":true}],\"lifts\":[],\"switches\":[],"
                         + "\"idled\":[\"DcMotorEx leftFront\"]}",
                 tick.getAsJsonObject("rig").toString());
     }

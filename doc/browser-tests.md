@@ -169,13 +169,14 @@ regenerate them with `-DsimTrace.regenerate=true`.
 throwaway server answering with what the bench and a real run answered, kept at
 `tools/browser/rig-run-answers.json`: the catalog, the live page of `Arm half up` on
 `arm-test` before its first tick, and the written pages of `Arm half up` (power 0.5
-from the lower stop) and `Arm let go` (power 0 from 45°), each a 3 s run in the
-simulator. The tab offers the catalog's op modes and sends `POST /sim/run` naming the
+from the lower stop), `Arm let go` (power 0 from 45°) and `Arm to 300` (`RUN_TO_POSITION`
+to 300 ticks at power 0.6 from the lower stop), each a 3 s run in the simulator. The tab offers the catalog's op modes and sends `POST /sim/run` naming the
 rig. The live page tells the bench it is ready, offers Stop while the run goes on,
 follows the ticks to the arm at its upper stop drawing 4.25 A, lists `leftFront` as
 idle and draws every plot. The replay begins at the lower stop and climbs to the upper
-stop with the current climbing to stall, scrubs and plays, and the arm let go falls to
-its lower stop. The run page does not scroll sideways on a phone.
+stop with the current climbing to stall, scrubs and plays, the arm let go falls to
+its lower stop, and the arm run to 300 ticks reads busy as it sets off and not once it
+has settled there, its busy plot drawing both. The run page does not scroll sideways on a phone.
 `SimRigRunPageTest` fails when those answers are no longer the ones a run gives,
 saying to regenerate them with `-DsimTrace.regenerate=true`.
 
