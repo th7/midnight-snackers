@@ -491,6 +491,39 @@ public class SimRunStreamTest {
     }
 
     @Test
+    public void aChildThatRunsADrivetrainOnFittedValuesSpeaksProtocolTwentyOne() {
+        assertEquals(21, SimRunStream.FITTED_DRIVETRAIN_PROTOCOL);
+        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.FITTED_DRIVETRAIN_PROTOCOL);
+    }
+
+    @Test
+    public void aChildFromBeforeFittedDrivetrainsIsRefusedARigWithOneButStillRunsADrivetrainOnPhysicalValues() {
+        int older = SimRunStream.FITTED_DRIVETRAIN_PROTOCOL - 1;
+        SimDriverStation.Placement.OnARig fitted = new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of("drive-test")), SimRigTest.aStiffMecanumOnReginaldsFrontFlywheelsFit());
+        SimDriverStation.Placement.OnARig physical = new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of("drive-test")), SimRigTest.aMecanumWithAnImuAndDeadWheels());
+
+        SimRunStream.Handshake onFitted = SimRunStream.handshake(SimRunStream.helloOf(older), fitted);
+        SimRunStream.Handshake onPhysical = SimRunStream.handshake(SimRunStream.helloOf(older), physical);
+        SimRunStream.Handshake fromBeforeDrivetrains =
+                SimRunStream.handshake(SimRunStream.helloOf(SimRunStream.DRIVETRAIN_PROTOCOL - 1), fitted);
+
+        assertEquals(SimRunStream.Outcome.cannotRunAFittedDrivetrain(older), onFitted.outcome);
+        assertEquals(
+                "wrong protocol: the simulator speaks 20 and runs a rig's drivetrain on its physical values only; a"
+                        + " drivetrain on fitted values needs 21",
+                onFitted.outcome);
+        assertTrue(onFitted.message, onFitted.message.contains("protocol 21"));
+        assertTrue(onFitted.message, onFitted.message.contains("Pull develop, or put the rig's drivetrain back on"));
+        assertNull("a refused run is sent nothing", onFitted.startLine);
+        assertFalse(onPhysical.message, onPhysical.refused());
+        assertEquals(
+                SimRunStream.Outcome.cannotRunADrivetrain(SimRunStream.DRIVETRAIN_PROTOCOL - 1),
+                fromBeforeDrivetrains.outcome);
+    }
+
+    @Test
     public void aTickOnARigCarriesTheDrivetrainsPoseVelocityAndEachMotor() {
         Heard heard = new Heard();
         SimRecording.Tick onARig = SimRecording.Tick.at(0.5, new Pose2d(0, 0, 0), "", new double[0], List.of())

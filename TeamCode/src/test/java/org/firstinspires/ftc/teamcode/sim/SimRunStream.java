@@ -100,6 +100,12 @@ public final class SimRunStream {
                     + " and cannot run a rig with a drivetrain; that needs " + DRIVETRAIN_PROTOCOL;
         }
 
+        public static String cannotRunAFittedDrivetrain(int childProtocol) {
+            return "wrong protocol: the simulator speaks " + childProtocol
+                    + " and runs a rig's drivetrain on its physical values only; a drivetrain on fitted values needs "
+                    + FITTED_DRIVETRAIN_PROTOCOL;
+        }
+
         public static String couldNotStartChild() {
             return "could not start the child JVM";
         }
@@ -178,7 +184,7 @@ public final class SimRunStream {
         }
     }
 
-    public static final int PROTOCOL = 20;
+    public static final int PROTOCOL = 21;
 
     public static final int OLDEST_PROTOCOL_READ = 1;
 
@@ -194,6 +200,7 @@ public final class SimRunStream {
 
     public static final int FITTED_PROTOCOL = 19;
     public static final int DRIVETRAIN_PROTOCOL = 20;
+    public static final int FITTED_DRIVETRAIN_PROTOCOL = 21;
 
     public static final class WrongProtocol extends RuntimeException {
         public final int childProtocol;
@@ -308,6 +315,21 @@ public final class SimRunStream {
                             + ", which runs a rig without a drivetrain; this rig has one, which needs protocol "
                             + DRIVETRAIN_PROTOCOL
                             + ": the sources are older than the server. Pull develop.");
+        }
+        if (placement instanceof SimDriverStation.Placement.OnARig fittedDrivetrainRig
+                && protocol < FITTED_DRIVETRAIN_PROTOCOL
+                && RigFile.formatOf(fittedDrivetrainRig.rig()) >= RigFile.FITTED_DRIVETRAIN_FORMAT) {
+            return new Handshake(
+                    protocol,
+                    null,
+                    Outcome.cannotRunAFittedDrivetrain(protocol),
+                    "the simulator in these sources speaks protocol "
+                            + protocol
+                            + ", which runs a rig's drivetrain on its physical values only; this rig runs its"
+                            + " drivetrain on fitted kS, kV and kA, which needs protocol "
+                            + FITTED_DRIVETRAIN_PROTOCOL
+                            + ": the sources are older than the server. Pull develop, or put the rig's drivetrain"
+                            + " back on physical values.");
         }
         if (placement instanceof SimDriverStation.Placement.OnARig onARig
                 && protocol < FITTED_PROTOCOL

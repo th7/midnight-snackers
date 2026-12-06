@@ -190,6 +190,16 @@ public class SimRigTest {
         return Valid.value(SimRigs.read(A_MECANUM));
     }
 
+    static Rig aStiffMecanumOnReginaldsFrontFlywheelsFit() {
+        String fitted = A_MECANUM
+                .replace("\"format\":6", "\"format\":7")
+                .replace(
+                        "\"gear_ratio\":20,",
+                        "\"runs_on\":\"fitted\",\"ks_volts\":2.69,\"kv_volt_seconds_per_tick\":0.004084,"
+                                + "\"ka_volt_seconds_squared_per_tick\":0.00386,\"gear_ratio\":20,");
+        return Valid.value(SimRigs.read(fitted.substring(0, fitted.length() - 1) + STIFF));
+    }
+
     private static RigWorld.DrivetrainReading drivetrainAt(SimRecording.Tick tick) {
         return ((SimRecording.Where.OnARig) tick.where).readings().drivetrains().get(0);
     }
@@ -286,6 +296,41 @@ public class SimRigTest {
                 -0.25 * last.headingRadians() / 0.0005433029,
                 counted,
                 1);
+    }
+
+    @Test
+    public void aMecanumRigOnFittedValuesDrivenForwardAtFullPowerSettlesAtTheSpeedItsFitGivesOnItsSupply() {
+        final class DrivesForward extends OpMode {
+            DcMotorEx[] wheels;
+
+            @Override
+            public void init() {
+                wheels = new DcMotorEx[] {
+                    hardwareMap.get(DcMotorEx.class, "leftFront"),
+                    hardwareMap.get(DcMotorEx.class, "rightFront"),
+                    hardwareMap.get(DcMotorEx.class, "leftBack"),
+                    hardwareMap.get(DcMotorEx.class, "rightBack")
+                };
+                wheels[0].setDirection(DcMotor.Direction.REVERSE);
+                wheels[1].setDirection(DcMotor.Direction.REVERSE);
+            }
+
+            @Override
+            public void loop() {
+                for (DcMotorEx wheel : wheels) {
+                    wheel.setPower(1);
+                }
+            }
+        }
+
+        List<SimRecording.Tick> ticks = run(aStiffMecanumOnReginaldsFrontFlywheelsFit(), new DrivesForward(), 10);
+
+        RigWorld.DrivetrainReading last = drivetrainAt(ticks.get(ticks.size() - 1));
+        assertEquals(last.toString(), 0.9591, last.forward(), 1e-4);
+        assertEquals(last.toString(), 0, last.headingDegrees(), 1e-9);
+        assertTrue(
+                last.toString(),
+                last.motors().stream().allMatch(motor -> Math.abs(Math.abs(motor.amps()) - 1.906) < 0.001));
     }
 
     @Test

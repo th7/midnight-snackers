@@ -23,6 +23,7 @@ const SERVO_WRIST = '{"mechanisms":[{"kind":"servo","name":"servo","servo_name":
 const MECANUM_REVERSED = '{"mechanisms":[{"kind":"mecanum","name":"drivetrain","motor":"REV HD Hex (bare)","left_front":"leftFront","left_front_direction":"drives_backward","right_front":"rightFront","right_front_direction":"drives_backward","left_back":"leftBack","left_back_direction":"drives_forward","right_back":"rightBack","right_back_direction":"drives_backward","gear_ratio":20,"wheel_diameter_m":0.075,"mass_kg":15,"track_width_m":0.35,"wheelbase_m":0.3,"traction_m_s2":8}]}';
 const MECANUM_SENSED = '{"mechanisms":[{"kind":"mecanum","name":"drivetrain","motor":"REV HD Hex (bare)","left_front":"leftFront","left_front_direction":"drives_backward","right_front":"rightFront","right_front_direction":"drives_backward","left_back":"leftBack","left_back_direction":"drives_forward","right_back":"rightBack","right_back_direction":"drives_backward","gear_ratio":20,"wheel_diameter_m":0.075,"mass_kg":15,"track_width_m":0.35,"wheelbase_m":0.3,"traction_m_s2":8,"imu":"imu","imu_logo":"RIGHT","imu_usb":"UP"}]}';
 const MECANUM_ODOMETERED = '{"mechanisms":[{"kind":"mecanum","name":"drivetrain","motor":"REV HD Hex (bare)","left_front":"leftFront","left_front_direction":"drives_backward","right_front":"rightFront","right_front_direction":"drives_backward","left_back":"leftBack","left_back_direction":"drives_forward","right_back":"rightBack","right_back_direction":"drives_backward","gear_ratio":20,"wheel_diameter_m":0.075,"mass_kg":15,"track_width_m":0.35,"wheelbase_m":0.3,"traction_m_s2":8,"imu":"imu","imu_logo":"RIGHT","imu_usb":"UP","parallel_port":"rightBack","parallel_direction":"counts_down","parallel_in_per_tick":0.0005433029,"parallel_offset_m":-0.00635}]}';
+const MECANUM_FITTED = '{"mechanisms":[{"kind":"mecanum","name":"drivetrain","motor":"REV HD Hex (bare)","left_front":"leftFront","left_front_direction":"drives_backward","right_front":"rightFront","right_front_direction":"drives_backward","left_back":"leftBack","left_back_direction":"drives_forward","right_back":"rightBack","right_back_direction":"drives_backward","gear_ratio":20,"wheel_diameter_m":0.075,"mass_kg":15,"track_width_m":0.35,"wheelbase_m":0.3,"traction_m_s2":8,"imu":"imu","imu_logo":"RIGHT","imu_usb":"UP","parallel_port":"rightBack","parallel_direction":"counts_down","parallel_in_per_tick":0.0005433029,"parallel_offset_m":-0.00635,"runs_on":"fitted","ks_volts":2.69,"kv_volt_seconds_per_tick":0.004084,"ka_volt_seconds_squared_per_tick":0.00386}]}';
 const WIDE = { width: 1280, height: 900 };
 const PHONE = { width: 320, height: 568 };
 
@@ -80,6 +81,7 @@ const ROUTES = {
   [`PUT /sim/rigs/${NAMED} ${canonical(MECANUM_REVERSED)}`]: ['reversed', 200],
   [`PUT /sim/rigs/${NAMED} ${canonical(MECANUM_SENSED)}`]: ['imued', 200],
   [`PUT /sim/rigs/${NAMED} ${canonical(MECANUM_ODOMETERED)}`]: ['odometered', 200],
+  [`PUT /sim/rigs/${NAMED} ${canonical(MECANUM_FITTED)}`]: ['driveFitted', 200],
   [`POST /sim/rigs/${NAMED}/mechanisms?kind=tank`]: ['secondDrivetrain', 400],
   [`POST /sim/rigs/${NAMED}/rename?to=${RENAMED}`]: ['renamed', 200],
   [`DELETE /sim/rigs/${RENAMED}`]: ['deleted', 200]
@@ -433,6 +435,42 @@ async function savedOnceShown(page, key) {
       && document.querySelector(`#rig [data-mechanism="0"][data-value="${asked}"] button.reset.unneeded`) !== null, key);
 }
 
+async function aMecanumPutOnFittedValuesSetsOutOneKsKvAndKaForEveryWheelAndPutBackOnPhysicalDropsThem(page) {
+  const mecanum = ANSWERED.listing.kinds.find((kind) => kind.kind === 'mecanum');
+  const runsOn = valueField(page, 'runs_on');
+  check(await runsOn.count() === 1, 'a mecanum offers no choice of what it runs on');
+  check(await runsOn.inputValue() === 'physical', `a mecanum runs on ${await runsOn.inputValue()}, not its physical values`);
+  const offered = await runsOn.locator('option').allTextContents();
+  check(offered.join('|') === 'Its physical values|Fitted kS, kV and kA', `the models offered a mecanum are ${offered.join(', ')}`);
+  const says = await page.locator('#rig-value-0-runs_on-says').textContent();
+  check(says.includes('every wheel motor') && says.includes('traction'),
+        `what a mecanum runs on says "${says}", not that one fit drives every wheel motor and the traction stays`);
+  check(await page.locator('#rig [data-mechanism="0"][data-value="kv_volt_seconds_per_tick"]').count() === 0,
+        'a mecanum on its physical values sets out a kV');
+  await runsOn.selectOption('fitted');
+  check(await untilSent(MECANUM_FITTED), `putting the mecanum on fitted values sent ${lastSent()}`);
+  check(await untilTrue(page, () => !!document.getElementById('rig-value-0-kv_volt_seconds_per_tick')),
+        'a mecanum on fitted values sets out no kV');
+  check(mecanum.fitted.length === 3, `the listing offers a mecanum ${mecanum.fitted.length} fitted values, not kS, kV and kA`);
+  for (const value of mecanum.fitted) {
+    const row = page.locator(`#rig [data-mechanism="0"][data-value="${value.name}"]`);
+    const label = await row.locator('.setting-label').textContent();
+    const unit = await row.locator('.unit').textContent();
+    const shown = await valueField(page, value.name).inputValue();
+    check(label === value.label && unit === value.unit,
+          `the mecanum's ${value.name} is labeled "${label}" in "${unit}", not "${value.label}" in "${value.unit}"`);
+    check(Number(shown) === value.byDefault, `the mecanum's ${value.name} shows ${shown}, not ${value.byDefault}`);
+  }
+  check(await valueField(page, 'parallel_port').inputValue() === 'rightBack',
+        'putting the mecanum on fitted values lost its parallel dead wheel');
+  await valueField(page, 'runs_on').selectOption('physical');
+  check(await untilSent(MECANUM_ODOMETERED), `putting the mecanum back on physical values sent ${lastSent()}`);
+  check(await untilTrue(page, () => !document.getElementById('rig-value-0-kv_volt_seconds_per_tick')),
+        'a mecanum put back on physical values still sets out a kV');
+  check(await untilTrue(page, () => document.getElementById('rig-message').textContent.indexOf('Saved') === 0),
+        `putting the mecanum back on physical values says "${await message(page)}"`);
+}
+
 async function anAddedMecanumNamesEachWheelTakesAnImuAndADeadWheelAndRefusesASecondDrivetrain(page) {
   await page.locator('#rig-add [data-kind="mecanum"]').click(WHILE_A_VIEW_DRAWS);
   check(await untilTrue(page, () => document.querySelectorAll('#rig-mechanisms details[data-kind="mecanum"]').length === 1),
@@ -474,6 +512,8 @@ async function anAddedMecanumNamesEachWheelTakesAnImuAndADeadWheelAndRefusesASec
   check(port === 'rightBack', `the parallel dead wheel is read on ${port}, not rightBack`);
   const offset = await valueField(page, 'parallel_offset_m').inputValue();
   check(Number(offset) === -0.00635, `the parallel dead wheel sits ${offset} m off the center, not -0.00635`);
+
+  await aMecanumPutOnFittedValuesSetsOutOneKsKvAndKaForEveryWheelAndPutBackOnPhysicalDropsThem(page);
 
   await page.locator('#rig-add [data-kind="tank"]').click(WHILE_A_VIEW_DRAWS);
   check(await untilTrue(page, (rule) => document.getElementById('rig-message').textContent.includes(rule),
@@ -579,7 +619,7 @@ async function main() {
   }
   console.log('the Rig tab comes after Robot, refuses a rig named as no file can be saying why, creates arm-test,'
       + ' adds an arm setting out its values with their labels, units and ranges, saves the whole rig on a change,'
-      + ' refuses a gear ratio of 0 beside it saving nothing, puts the arm on fitted kS, kV and kA and refuses a kV of 1 beside it, puts it back on its physical values, sets out the rig\'s conditions with their labels, units and ranges, refuses a freshest battery below the flattest beside it naming the rule, saves a battery of 0.25 ohm under the voltage sensor battery, removes the arm, adds a lift and names a limit switch at its lower stop, offers a roller, a servo and a continuous servo and configures a servo by its name with no motor or switch, adds a mecanum naming each wheel, reverses its right back wheel, gives it an IMU and a parallel dead wheel read on its right back motor, refuses a tank beside it naming the rule, renames the rig, deletes it only once'
+      + ' refuses a gear ratio of 0 beside it saving nothing, puts the arm on fitted kS, kV and kA and refuses a kV of 1 beside it, puts it back on its physical values, sets out the rig\'s conditions with their labels, units and ranges, refuses a freshest battery below the flattest beside it naming the rule, saves a battery of 0.25 ohm under the voltage sensor battery, removes the arm, adds a lift and names a limit switch at its lower stop, offers a roller, a servo and a continuous servo and configures a servo by its name with no motor or switch, adds a mecanum naming each wheel, reverses its right back wheel, gives it an IMU and a parallel dead wheel read on its right back motor, puts it on one fitted kS, kV and kA for every wheel motor and back on its physical values, refuses a tank beside it naming the rule, renames the rig, deletes it only once'
       + ' asked, lists a rig in a newer format saying why it cannot be read, and fits a phone.');
 }
 

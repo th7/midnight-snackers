@@ -486,7 +486,43 @@ public class SimRigsTest {
                         .get("name")
                         .getAsString());
         assertEquals(6, mecanum.getAsJsonArray("values").size());
-        assertEquals(0, mecanum.getAsJsonArray("fitted").size());
+    }
+
+    @Test
+    public void theListingOffersADrivetrainTheSameFittedValuesAsAnyMotorizedMechanism() {
+        JsonArray kinds = json(rigs.listing()).getAsJsonArray("kinds");
+
+        for (int drivetrain : new int[] {5, 6}) {
+            JsonArray fitted = kinds.get(drivetrain).getAsJsonObject().getAsJsonArray("fitted");
+            assertEquals(3, fitted.size());
+            assertEquals("ks_volts", fitted.get(0).getAsJsonObject().get("name").getAsString());
+            assertEquals(
+                    "ka_volt_seconds_squared_per_tick",
+                    fitted.get(2).getAsJsonObject().get("name").getAsString());
+        }
+    }
+
+    @Test
+    public void aDrivetrainOnFittedValuesIsSavedSayingSoWithThemInTheSeventhFormat() {
+        rigs.create("drive-test");
+        rigs.add("drive-test", "mecanum");
+        JsonObject file = new Gson().fromJson(file("drive-test"), JsonObject.class);
+        JsonObject mecanum = file.getAsJsonArray("mechanisms").get(0).getAsJsonObject();
+        mecanum.addProperty("runs_on", "fitted");
+        mecanum.addProperty("ks_volts", 0.99);
+        mecanum.addProperty("kv_volt_seconds_per_tick", 0.0057);
+        mecanum.addProperty("ka_volt_seconds_squared_per_tick", 0.0022);
+
+        Response saved = rigs.save("drive-test", file.toString());
+
+        assertEquals(200, saved.status);
+        JsonObject written = new Gson().fromJson(file("drive-test"), JsonObject.class);
+        assertEquals(7, written.get("format").getAsInt());
+        JsonObject drivetrain = written.getAsJsonArray("mechanisms").get(0).getAsJsonObject();
+        assertEquals("fitted", drivetrain.get("runs_on").getAsString());
+        assertEquals(0.99, drivetrain.get("ks_volts").getAsDouble(), 0);
+        assertEquals(0.0057, drivetrain.get("kv_volt_seconds_per_tick").getAsDouble(), 0);
+        assertEquals(0.0022, drivetrain.get("ka_volt_seconds_squared_per_tick").getAsDouble(), 0);
     }
 
     @Test

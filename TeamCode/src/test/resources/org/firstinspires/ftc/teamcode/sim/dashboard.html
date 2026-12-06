@@ -2278,6 +2278,10 @@
         { name: 'fitted', label: 'Fitted kS, kV and kA' }
       ] };
 
+    var DRIVE_RUNS_ON = { key: RUNS_ON.key, label: RUNS_ON.label, byDefault: RUNS_ON.byDefault, rerenders: true,
+      says: 'What drives the wheels: the motor\'s sheet, the gear ratio and the drivetrain\'s mass, or one kS, kV and kA fitted at a wheel motor\'s encoder and shared by every wheel motor. The floor\'s traction and the drivetrain\'s size are physical either way.',
+      options: RUNS_ON.options };
+
     var TEXTS = {
       arm: [
         { key: 'name', label: 'Name', says: 'What the rig calls this mechanism.' },
@@ -2667,7 +2671,9 @@
       details.appendChild(summary);
       if (kind && kind.says) { details.appendChild(el('p', 'says group-says', kind.says)); }
       if (!kind) { return details; }
-      (kind.texts || TEXTS[mechanism.kind] || []).forEach(function (text) {
+      var texts = kind.texts ? kind.texts.concat((kind.fitted || []).length ? [DRIVE_RUNS_ON] : [])
+        : TEXTS[mechanism.kind] || [];
+      texts.forEach(function (text) {
         details.appendChild(textRow(index, mechanism, kind, text, details, summaryOf));
       });
       (kind.values || []).forEach(function (value) { details.appendChild(numberRow(index, mechanism, value)); });

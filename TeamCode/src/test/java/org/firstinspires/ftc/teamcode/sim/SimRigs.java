@@ -341,10 +341,7 @@ final class SimRigs {
                 }
             }
             one.add("motors", motors);
-            one.add(
-                    "fitted",
-                    valuesJson(
-                            kind.turnedByAMotor() && !kind.drivetrain() ? List.of(FittedValue.values()) : List.of()));
+            one.add("fitted", valuesJson(kind.turnedByAMotor() ? List.of(FittedValue.values()) : List.of()));
             JsonArray directions = new JsonArray();
             for (MechanismKind.Direction direction : kind.directions()) {
                 JsonObject way = new JsonObject();

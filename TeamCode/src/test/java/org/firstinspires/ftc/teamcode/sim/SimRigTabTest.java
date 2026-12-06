@@ -66,6 +66,10 @@ public class SimRigTabTest {
             "\"imu_usb\":\"UP\"}",
             "\"imu_usb\":\"UP\",\"parallel_port\":\"rightBack\",\"parallel_direction\":\"counts_down\","
                     + "\"parallel_in_per_tick\":0.0005433029,\"parallel_offset_m\":-0.00635}");
+    static final String MECANUM_FITTED = MECANUM_ODOMETERED.replace(
+            "\"parallel_offset_m\":-0.00635}",
+            "\"parallel_offset_m\":-0.00635,\"runs_on\":\"fitted\",\"ks_volts\":2.69,"
+                    + "\"kv_volt_seconds_per_tick\":0.004084,\"ka_volt_seconds_squared_per_tick\":0.00386}");
     static final String NEWER = "{\"format\": 99, \"mechanisms\": []}";
 
     @Rule
@@ -141,6 +145,8 @@ public class SimRigTabTest {
         answers.add("reversed", answer(bench, "PUT", "/rigs/" + NAMED, MECANUM_REVERSED));
         answers.add("imued", answer(bench, "PUT", "/rigs/" + NAMED, MECANUM_SENSED));
         answers.add("odometered", answer(bench, "PUT", "/rigs/" + NAMED, MECANUM_ODOMETERED));
+        answers.add("driveFitted", answer(bench, "PUT", "/rigs/" + NAMED, MECANUM_FITTED));
+        asked(bench, "PUT", "/rigs/" + NAMED, MECANUM_ODOMETERED);
         answers.add("secondDrivetrain", answer(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=tank", ""));
         asked(bench, "PUT", "/rigs/" + NAMED, EMPTIED);
         answers.add("renamed", answer(bench, "POST", "/rigs/" + NAMED + "/rename?to=" + RENAMED, ""));
@@ -259,6 +265,26 @@ public class SimRigTabTest {
     }
 
     @Test
+    public void aMecanumPutOnFittedValuesFromTheTabIsWrittenInTheSeventhFormatAndPutBackOnPhysicalInTheSixth()
+            throws IOException {
+        SimBench bench = aBench();
+
+        asked(bench, "POST", "/rigs?name=" + NAMED, "");
+        asked(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=mecanum", "");
+        TinyHttpServer.Response fitted = asked(bench, "PUT", "/rigs/" + NAMED, MECANUM_FITTED);
+        String onFittedValues = new String(Files.readAllBytes(rigs.resolve(NAMED + ".json")), StandardCharsets.UTF_8);
+        asked(bench, "PUT", "/rigs/" + NAMED, MECANUM_ODOMETERED);
+        String onPhysicalValues = new String(Files.readAllBytes(rigs.resolve(NAMED + ".json")), StandardCharsets.UTF_8);
+
+        assertEquals(200, fitted.status);
+        assertTrue(onFittedValues, onFittedValues.contains("\"format\": 7"));
+        assertTrue(onFittedValues, onFittedValues.contains("\"runs_on\": \"fitted\""));
+        assertTrue(onFittedValues, onFittedValues.contains("\"ka_volt_seconds_squared_per_tick\": 0.00386"));
+        assertTrue(onPhysicalValues, onPhysicalValues.contains("\"format\": 6"));
+        assertTrue(onPhysicalValues, !onPhysicalValues.contains("runs_on"));
+    }
+
+    @Test
     public void whatTheRigTabsBrowserCheckIsAnsweredIsShapedAsTheBenchAnswersIt() throws IOException {
         String answered = whatTheBenchAnswersTheTab();
 
@@ -302,7 +328,8 @@ public class SimRigTabTest {
                 SERVO_WRIST,
                 MECANUM_REVERSED,
                 MECANUM_SENSED,
-                MECANUM_ODOMETERED)) {
+                MECANUM_ODOMETERED,
+                MECANUM_FITTED)) {
             assertTrue(THE_CHECK + " expects the tab to send " + sent, check.contains("'" + sent + "'"));
         }
     }
