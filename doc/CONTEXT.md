@@ -2351,6 +2351,7 @@ asked; plots over the run of the chosen mechanism's angle and angular velocity, 
 height and velocity, its power, current, whether it is at a stop and whether its
 motor is busy, and of each of its switches pressed or open; a roller's speed,
 power, current and busy; a positional servo's commanded and actual angle; a
-continuous servo's pulse and speed; a time to scrub and
-play; and the **idle devices**. It reads the same **source** as the replay page, and a
+continuous servo's pulse and speed; the battery's voltage and the loop's period
+over the run, whichever mechanism is chosen; whether the run is on the exact rig or
+which **seed** it was drawn from; a time to scrub and play; and the **idle devices**. It reads the same **source** as the replay page, and a
 run on a rig is shown on it rather than on the field. File: `rig-run.html`.

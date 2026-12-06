@@ -95,6 +95,11 @@ public class SimRigRunPageTest {
         SimRecording toPosition = ranOnARig("Arm to 300", new ArmToThreeHundredTeleOp(), armTestStartingAt(-30));
         SimRecording spun =
                 ranOnARig("Roller, wrist and spinner", new SimRigTest.SpinsSlewsAndTurns(), aRollerAWristAndASpinner());
+        SimRecording drawn = ranOnARig(
+                "Roller on seed 7",
+                new SimRigTest.SpinsSlewsAndTurns(),
+                new SimDriverStation.Placement.OnARig(
+                        Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.aRollerAWristAndASpinner(), 7L));
         SimRecording starting = new SimRecording("Arm half up", SimCatalog.TELEOP);
         starting.madeOn(raised.madeOn());
         starting.onARig(armTestStartingAt(-30));
@@ -125,6 +130,7 @@ public class SimRigRunPageTest {
         answers.add("lowered", recordingIn(SimReplayPage.written(lowered)));
         answers.add("toPosition", recordingIn(SimReplayPage.written(toPosition)));
         answers.add("spun", recordingIn(SimReplayPage.written(spun)));
+        answers.add("drawn", recordingIn(SimReplayPage.written(drawn)));
         return new GsonBuilder().serializeNulls().create().toJson(answers);
     }
 
@@ -193,6 +199,41 @@ public class SimRigRunPageTest {
         assertEquals(0, wrist.get("deg").getAsDouble(), 0);
         assertEquals(2400, spinner.get("us").getAsDouble(), 0);
         assertEquals(90, spinner.get("rpm").getAsDouble(), 0);
+    }
+
+    @Test
+    public void aRollerAtFullPowerOnSeedSevenDipsTheBatteryWhichRecoversAsItComesUpToSpeedOnAVaryingLoopInTheRunsPage()
+            throws IOException {
+        JsonObject drawn = new Gson()
+                .fromJson(whatTheBenchAnswersTheRun(), JsonObject.class)
+                .getAsJsonObject("drawn");
+
+        List<Double> volts = new java.util.ArrayList<>();
+        java.util.Set<Double> loops = new java.util.HashSet<>();
+        for (JsonElement tick : drawn.getAsJsonArray("ticks")) {
+            JsonObject rig = tick.getAsJsonObject().getAsJsonObject("rig");
+            volts.add(rig.get("volts").getAsDouble());
+            loops.add(rig.get("loopS").getAsDouble());
+        }
+        double least = java.util.Collections.min(volts);
+        assertEquals(7, drawn.getAsJsonObject("rig").get("seed").getAsLong());
+        assertTrue(volts.toString(), volts.get(0) >= 12 && volts.get(0) <= 13.8);
+        assertTrue(volts.toString(), least < volts.get(0) - 0.3);
+        assertTrue(volts.toString(), volts.get(volts.size() - 1) > least + 0.3);
+        assertTrue(volts.indexOf(least) + " of " + volts.size(), volts.indexOf(least) < 10);
+        assertTrue(loops.toString(), loops.size() > 8);
+        assertTrue(loops.toString(), loops.stream().anyMatch(loop -> loop >= 0.08));
+    }
+
+    @Test
+    public void anExactRunsPageCarriesNoSeed() throws IOException {
+        JsonObject raised = new Gson()
+                .fromJson(whatTheBenchAnswersTheRun(), JsonObject.class)
+                .getAsJsonObject("raised");
+
+        assertTrue(
+                raised.getAsJsonObject("rig").toString(),
+                !raised.getAsJsonObject("rig").has("seed"));
     }
 
     private static JsonObject lastArm(JsonObject recording) {

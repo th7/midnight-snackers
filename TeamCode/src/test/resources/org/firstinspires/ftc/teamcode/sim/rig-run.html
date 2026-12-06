@@ -125,6 +125,10 @@
   const CURRENT = { key: 'amps', label: 'Current', unit: 'A', digits: 2 };
   const AT_A_STOP = { key: 'stop', label: 'At a stop', unit: '' };
   const BUSY = { key: 'busy', label: 'Busy', unit: '' };
+  const RIG_PLOTS = [
+    { key: 'volts', label: 'Battery', unit: 'V', digits: 2, rig: true, free: true },
+    { key: 'loopMs', label: 'Loop period', unit: 'ms', digits: 0, rig: true, free: true }
+  ];
   const KINDS = {
     arm: {
       readings: 'arms',
@@ -203,6 +207,13 @@
     return all ? all[mover.at] : undefined;
   }
 
+  function rigValueAt(i, key) {
+    const rig = ticks[i] && ticks[i].rig;
+    if (!rig) return null;
+    if (key === 'loopMs') return typeof rig.loopS === 'number' ? rig.loopS * 1000 : null;
+    return typeof rig[key] === 'number' ? rig[key] : null;
+  }
+
   function switchAt(i, name) {
     const tick = ticks[i];
     const all = tick && tick.rig && tick.rig.switches;
@@ -214,8 +225,9 @@
   }
 
   el('title').textContent = rec.name;
+  const seed = rec.rig && rec.rig.seed !== undefined && rec.rig.seed !== null ? rec.rig.seed : null;
   el('where').textContent = 'On rig ' + (rec.rig ? rec.rig.name : '?') + ' · ' + (rec.kind === 'teleop' ? 'TeleOp' : 'Autonomous')
-    + ' · no noise, a steady 12 V and a 20 ms loop';
+    + ' · ' + (seed === null ? 'the exact rig' : 'drawn from seed ' + seed);
   document.title = rec.name + ' on rig ' + (rec.rig ? rec.rig.name : '');
 
   if (movers.length > 1) {
@@ -450,20 +462,24 @@
     el('readout').replaceChildren();
     readouts = [{ key: 'step', value: readoutRow('step', 'Step') }];
     plots = [];
-    if (!mover) return;
-    for (const plot of mover.kind.plots) {
+    for (const plot of mover ? mover.kind.plots : []) {
       readouts.push({ ...plot, value: readoutRow(plot.key, plot.key === 'stop' ? 'At a stop' : plot.label) });
       plots.push(plotBox(plot));
     }
-    for (const one of mover.switches) {
+    for (const one of mover ? mover.switches : []) {
       const key = 'switch-' + one.name;
       const label = 'Switch ' + one.name + ' at the ' + one.stop + ' stop';
       readouts.push({ key, switch: one.name, value: readoutRow(key, label) });
       plots.push(plotBox({ key, switch: one.name, label: label + ', pressed', unit: '' }));
     }
+    for (const plot of RIG_PLOTS) {
+      readouts.push({ ...plot, value: readoutRow(plot.key, plot.label) });
+      plots.push(plotBox(plot));
+    }
   }
 
   function valueOf(i, plot) {
+    if (plot.rig) return rigValueAt(i, plot.key);
     if (plot.switch) {
       const reading = switchAt(i, plot.switch);
       return reading ? (reading.pressed ? 1 : 0) : null;
@@ -490,8 +506,8 @@
     if (plot.key === 'stop') { low = -1; high = 1; }
     if (plot.switch || plot.key === 'busy') { low = 0; high = 1; }
     if (plot.key === 'power') { low = Math.min(low, -1); high = Math.max(high, 1); }
-    if (low > 0) low = 0;
-    if (high < 0) high = 0;
+    if (!plot.free && low > 0) low = 0;
+    if (!plot.free && high < 0) high = 0;
     if (high - low < 1e-9) { high = low + 1; }
     const pad = 4;
     const lastT = ticks.length ? ticks[ticks.length - 1].t : 1;
@@ -499,7 +515,7 @@
     const span = Math.max(lastT - firstT, 1e-9);
     const x = (t) => pad + (t - firstT) / span * (width - 2 * pad);
     const y = (v) => height - pad - (v - low) / (high - low) * (height - 2 * pad);
-    svgOf('line', { class: 'zero', x1: 0, x2: width, y1: y(0), y2: y(0) }, svg);
+    if (!plot.free) svgOf('line', { class: 'zero', x1: 0, x2: width, y1: y(0), y2: y(0) }, svg);
     const points = [];
     for (let i = 0; i < ticks.length; i++) {
       const v = values[i];
@@ -548,6 +564,9 @@
     for (const row of readouts) {
       if (row.key === 'step') {
         row.value.textContent = tick && tick.step ? tick.step : '—';
+      } else if (row.rig) {
+        const value = rigValueAt(index, row.key);
+        row.value.textContent = value === null ? '—' : fixed(value, row.digits) + ' ' + row.unit;
       } else if (row.switch) {
         const one = switchAt(index, row.switch);
         row.value.textContent = one ? (one.pressed ? 'Pressed' : 'Open') : '—';

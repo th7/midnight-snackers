@@ -117,6 +117,9 @@ public final class SimReplayPage {
         JsonObject rig = new JsonObject();
         rig.addProperty("name", placed.name().name());
         rig.add("file", SimRigs.fileJson(placed.rig()));
+        if (placed.seed() != null) {
+            rig.addProperty("seed", placed.seed());
+        }
         root.add("rig", rig);
         return template(RIG_TEMPLATE).replace("__TITLE__", title).replace("__DATA__", GSON.toJson(root));
     }

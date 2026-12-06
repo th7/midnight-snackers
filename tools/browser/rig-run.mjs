@@ -127,6 +127,10 @@ function serve() {
       served200(response, ANSWERED.spun);
       return;
     }
+    if (asking === 'GET /replays/drawn') {
+      served200(response, ANSWERED.drawn);
+      return;
+    }
     if (asking === 'GET /replays/to-position') {
       served200(response, ANSWERED.toPosition);
       return;
@@ -211,7 +215,7 @@ async function theRigTabRunsTheOpModeOnTheRigAndShowsItLive(browser, base) {
   check(outcome.includes('done'), `the run page says "${outcome}" of a run that is done`);
   const idled = await frame.locator('#idle-list li').allTextContents();
   check(idled.join('|') === 'DcMotorEx leftFront', `the devices listed idle are ${JSON.stringify(idled)}`);
-  for (const plot of ['deg', 'degPerS', 'power', 'amps', 'stop', 'busy']) {
+  for (const plot of ['deg', 'degPerS', 'power', 'amps', 'stop', 'busy', 'volts', 'loopMs']) {
     const points = await frame.locator(`[data-plot="${plot}"] polyline`).evaluate(
       (line) => line.getAttribute('points').trim().split(/\s+/).length).catch(() => 0);
     check(points >= 151, `live, the ${plot} plot draws ${points} points of 151 ticks`);
@@ -403,8 +407,54 @@ async function theReplayShowsTheRollerSpinUpTheWristSlewLevelAndTheSpinnerTurn(b
   return threw;
 }
 
+async function theReplayShowsTheBatteryAndTheLoopOfTheExactRigSteady(browser, base) {
+  const { page, threw } = await opened(browser, base, '/replays/raised');
+  const where = await page.locator('#where').textContent();
+  check(where.includes('the exact rig'), `an exact run's page says "${where}"`);
+  await page.evaluate(() => window.rigRun.show(150));
+  const volts = await readout(page, 'volts');
+  const loop = await readout(page, 'loopMs');
+  check(volts === '12.00 V', `the stiff arm's battery ends reading ${volts}, not 12.00 V`);
+  check(loop === '20 ms', `the exact rig's loop ends reading ${loop}, not 20 ms`);
+  await plotted(page, ['volts', 'loopMs'], ANSWERED.raised.ticks.length, 'rig');
+  await page.close();
+  return threw;
+}
+
+async function theReplayOnSeedSevenShowsTheBatteryDipAndRecoverAsTheRollerComesUpToSpeedOnAVaryingLoop(browser, base) {
+  const { page, threw } = await opened(browser, base, '/replays/drawn');
+  const ticks = ANSWERED.drawn.ticks;
+  const volts = ticks.map((tick) => tick.rig.volts);
+  const least = volts.indexOf(Math.min(...volts));
+  const hiccup = ticks.findIndex((tick) => tick.rig.loopS >= 0.08);
+  const where = await page.locator('#where').textContent();
+  check(where.includes('seed 7'), `a run on seed 7 says "${where}"`);
+  await page.evaluate(() => window.rigRun.show(0));
+  const start = await readout(page, 'volts');
+  await page.evaluate((i) => window.rigRun.show(i), least);
+  const dipped = await readout(page, 'volts');
+  await page.evaluate((i) => window.rigRun.show(i), ticks.length - 1);
+  const recovered = await readout(page, 'volts');
+  check(start === volts[0].toFixed(2) + ' V', `the battery starts reading ${start}, not ${volts[0].toFixed(2)} V`);
+  check(dipped === volts[least].toFixed(2) + ' V' && volts[least] < volts[0] - 0.3,
+        `as the roller spins up the battery reads ${dipped}, not a dip to ${volts[least].toFixed(2)} V`);
+  check(parseFloat(recovered) > volts[least] + 0.3, `once the roller is up to speed the battery reads ${recovered}`);
+  check(hiccup > 0, 'the run on seed 7 has no hiccup');
+  await page.evaluate((i) => window.rigRun.show(i), hiccup);
+  const loop = await readout(page, 'loopMs');
+  check(loop === Math.round(ticks[hiccup].rig.loopS * 1000) + ' ms', `at a hiccup the loop reads ${loop}`);
+  await plotted(page, ['volts', 'loopMs'], ticks.length, 'rig');
+  const dips = await page.locator('[data-plot="volts"] polyline').evaluate((line) => {
+    const ys = line.getAttribute('points').trim().split(/\s+/).map((point) => Number(point.split(',')[1]));
+    return Math.max(...ys) > ys[0] && Math.max(...ys) > ys[ys.length - 1];
+  }).catch(() => false);
+  check(dips, 'the battery plot does not dip and recover');
+  await page.close();
+  return threw;
+}
+
 async function theRunPageFitsAPhone(browser, base) {
-  for (const at of ['/replays/raised', '/replays/lowered', '/replays/spun']) {
+  for (const at of ['/replays/raised', '/replays/lowered', '/replays/spun', '/replays/drawn']) {
     const { page, threw } = await opened(browser, base, at, PHONE);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     check(wide <= 0, `on a phone ${at} scrolls ${wide}px sideways`);
@@ -429,6 +479,8 @@ async function main() {
     threw.push(...await theReplayShowsTheLiftLoweredUntilItsSwitchIsPressed(browser, base));
     threw.push(...await theReplayShowsAnArmRunToAPositionBusyUntilItSettlesThere(browser, base));
     threw.push(...await theReplayShowsTheRollerSpinUpTheWristSlewLevelAndTheSpinnerTurn(browser, base));
+    threw.push(...await theReplayShowsTheBatteryAndTheLoopOfTheExactRigSteady(browser, base));
+    threw.push(...await theReplayOnSeedSevenShowsTheBatteryDipAndRecoverAsTheRollerComesUpToSpeedOnAVaryingLoop(browser, base));
     threw.push(...await theRunPageFitsAPhone(browser, base));
   } catch (stuck) {
     wrong.push(String((stuck && stuck.message) || stuck));
@@ -457,6 +509,8 @@ async function main() {
       + ' liftDown, marked on the tile and plotted, reads pressed on its arrival at the lower stop; it shows an arm run to'
       + ' 300 ticks busy until it settles there; it draws a roller spinning up to 1200 rpm as its current falls, a wrist'
       + ' slewing its horn from -90° to level at 0° and a spinner turning at 90 rpm on a 2400 µs pulse, each plotted;'
+      + ' it plots the battery and the loop steady at 12.00 V and 20 ms on the exact rig, and on seed 7 the battery'
+      + ' dipping as the roller spins up and recovering as it comes up to speed on a loop that varies with a hiccup;'
       + ' and the run page fits a phone.');
 }
 
