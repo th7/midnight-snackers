@@ -1,6 +1,6 @@
 package org.firstinspires.ftc.teamcode.simcore;
 
-public enum ArmStop {
+public enum HardStop {
     NONE,
     LOWER,
     UPPER

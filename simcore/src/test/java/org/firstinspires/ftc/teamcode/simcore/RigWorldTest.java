@@ -6,17 +6,18 @@ import static org.junit.Assert.assertTrue;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.Test;
 
 public class RigWorldTest {
     private static final Seconds LOOP = Valid.value(Seconds.of(0.02));
     private static final DeviceName ARM = Valid.value(DeviceName.of("arm"));
 
-    private static Rig rigOf(RevMotor motor, ArmDirection direction) {
+    private static Rig rigOf(RevMotor motor, RaiseDirection direction) {
         return rigOf(motor, direction, new HashMap<>());
     }
 
-    private static Rig rigOf(RevMotor motor, ArmDirection direction, Map<ArmValue, Double> values) {
+    private static Rig rigOf(RevMotor motor, RaiseDirection direction, Map<ArmValue, Double> values) {
         Arm arm = Valid.value(Arm.of(motor, values, ARM, direction));
         return Valid.value(Rig.of(List.of(new Rig.ArmMechanism(Valid.value(MechanismName.of("arm")), arm))));
     }
@@ -39,30 +40,30 @@ public class RigWorldTest {
         return now;
     }
 
-    private static RigWorld.Reading only(RigWorld world) {
-        return world.readings().get(0);
+    private static RigWorld.ArmReading only(RigWorld world) {
+        return world.arms().get(0);
     }
 
     @Test
     public void eachArmStartsStillAtItsStartAngleAgainstAStopIfItStartsAtOne() {
-        RigWorld.Reading reading = only(RigWorld.of(rigOf(RevMotor.HD_HEX, ArmDirection.RAISES)));
+        RigWorld.ArmReading reading = only(RigWorld.of(rigOf(RevMotor.HD_HEX, RaiseDirection.RAISES)));
 
         assertEquals("arm", reading.name().name());
         assertEquals(-30, reading.degrees(), 1e-9);
         assertEquals(0, reading.degreesPerSecond(), 0);
         assertEquals(0, reading.power(), 0);
         assertEquals(0, reading.amps(), 0);
-        assertEquals(ArmStop.LOWER, reading.stop());
+        assertEquals(HardStop.LOWER, reading.stop());
     }
 
     @Test
     public void halfPowerRaisesAnHdHexArmToItsUpperStopWhereItsCurrentClimbsToStallAtHalfTheBattery() {
         RigWorld raised = run(
-                RigWorld.of(rigOf(RevMotor.HD_HEX, ArmDirection.RAISES)),
+                RigWorld.of(rigOf(RevMotor.HD_HEX, RaiseDirection.RAISES)),
                 powered(MotorType.ULTRAPLANETARY_HD_HEX, 0.5, ZeroPower.BRAKE),
                 3);
 
-        assertEquals(ArmStop.UPPER, only(raised).stop());
+        assertEquals(HardStop.UPPER, only(raised).stop());
         assertEquals(90, only(raised).degrees(), 1e-9);
         assertEquals(8.5 / 2, only(raised).amps(), 1e-9);
         assertEquals(0.5, only(raised).power(), 0);
@@ -71,11 +72,11 @@ public class RigWorldTest {
     @Test
     public void positivePowerRaisesAnArmSetToRaiseWhicheverWayTheSdkDeclaresItsMotorToTurn() {
         RigWorld raised = run(
-                RigWorld.of(rigOf(RevMotor.CORE_HEX, ArmDirection.RAISES)),
+                RigWorld.of(rigOf(RevMotor.CORE_HEX, RaiseDirection.RAISES)),
                 powered(MotorType.CORE_HEX, 1, ZeroPower.BRAKE),
                 15);
 
-        assertEquals(ArmStop.UPPER, only(raised).stop());
+        assertEquals(HardStop.UPPER, only(raised).stop());
         assertEquals(1, only(raised).power(), 0);
     }
 
@@ -83,15 +84,15 @@ public class RigWorldTest {
     public void anArmLeftAtNoPowerBelowItsUpperStopFallsToItsLowerStop() {
         Map<ArmValue, Double> leaning = new HashMap<>();
         leaning.put(ArmValue.UPPER_STOP, 60.0);
-        RigWorld world = RigWorld.of(rigOf(RevMotor.HD_HEX, ArmDirection.RAISES, leaning));
+        RigWorld world = RigWorld.of(rigOf(RevMotor.HD_HEX, RaiseDirection.RAISES, leaning));
         RigWorld raised = run(world, powered(MotorType.ULTRAPLANETARY_HD_HEX, 0.5, ZeroPower.BRAKE), 3);
 
         RigWorld falling = run(raised, powered(MotorType.ULTRAPLANETARY_HD_HEX, 0, ZeroPower.BRAKE), 0.2);
         RigWorld fallen = run(raised, powered(MotorType.ULTRAPLANETARY_HD_HEX, 0, ZeroPower.BRAKE), 10);
 
-        assertEquals(ArmStop.NONE, only(falling).stop());
+        assertEquals(HardStop.NONE, only(falling).stop());
         assertTrue(only(falling).degreesPerSecond() + " deg/s", only(falling).degreesPerSecond() < 0);
-        assertEquals(ArmStop.LOWER, only(fallen).stop());
+        assertEquals(HardStop.LOWER, only(fallen).stop());
         assertEquals(-30, only(fallen).degrees(), 1e-9);
         assertEquals(0, only(fallen).amps(), 1e-9);
     }
@@ -99,11 +100,11 @@ public class RigWorldTest {
     @Test
     public void itsMotorReportsTheMotorShaftCountedAsTheSdkMotorTypeCountsIt() {
         RigWorld raised = run(
-                RigWorld.of(rigOf(RevMotor.HD_HEX, ArmDirection.RAISES)),
+                RigWorld.of(rigOf(RevMotor.HD_HEX, RaiseDirection.RAISES)),
                 powered(MotorType.ULTRAPLANETARY_HD_HEX, 0.5, ZeroPower.BRAKE),
                 3);
         RigWorld core = run(
-                RigWorld.of(rigOf(RevMotor.CORE_HEX, ArmDirection.RAISES)),
+                RigWorld.of(rigOf(RevMotor.CORE_HEX, RaiseDirection.RAISES)),
                 powered(MotorType.CORE_HEX, 1, ZeroPower.BRAKE),
                 15);
 
@@ -119,11 +120,11 @@ public class RigWorldTest {
 
     @Test
     public void aMotorNotWrittenToIsLeftAtNoPower() {
-        RigWorld world = RigWorld.of(rigOf(RevMotor.HD_HEX, ArmDirection.RAISES));
+        RigWorld world = RigWorld.of(rigOf(RevMotor.HD_HEX, RaiseDirection.RAISES));
 
         RigWorld after = run(world, new HashMap<>(), 1);
 
-        assertEquals(ArmStop.LOWER, only(after).stop());
+        assertEquals(HardStop.LOWER, only(after).stop());
         assertEquals(0, only(after).power(), 0);
     }
 
@@ -140,11 +141,88 @@ public class RigWorldTest {
                                 new Written.Powered(0.5)),
                         ZeroPower.BRAKE));
 
-        String refused = RigWorld.of(rigOf(RevMotor.HD_HEX, ArmDirection.RAISES))
+        String refused = RigWorld.of(rigOf(RevMotor.HD_HEX, RaiseDirection.RAISES))
                 .step(asked, LOOP)
                 .fold(world -> "accepted", rule -> rule);
 
         assertTrue(refused, refused.startsWith("arm: the simulator does not run a motor in RUN_TO_POSITION yet"));
+    }
+
+    private static final DeviceName LIFT = Valid.value(DeviceName.of("lift"));
+    private static final DeviceName LIFT_DOWN = Valid.value(DeviceName.of("liftDown"));
+    private static final DeviceName LIFT_UP = Valid.value(DeviceName.of("liftUp"));
+
+    private static Rig aLiftWithSwitches(double start) {
+        Map<LiftValue, Double> values = new HashMap<>();
+        values.put(LiftValue.START, start);
+        Lift lift = Valid.value(Lift.of(RevMotor.HD_HEX, values, LIFT, RaiseDirection.RAISES));
+        return Valid.value(Rig.of(List.of(new Rig.LiftMechanism(
+                Valid.value(MechanismName.of("lift")),
+                lift,
+                new LimitSwitches(Optional.of(LIFT_DOWN), Optional.of(LIFT_UP))))));
+    }
+
+    private static Map<DeviceName, RigWorld.Asked> liftPowered(double power) {
+        Map<DeviceName, RigWorld.Asked> asked = new HashMap<>();
+        asked.put(
+                LIFT,
+                new RigWorld.Asked(
+                        new HubPort.Wrote(
+                                MotorType.ULTRAPLANETARY_HD_HEX,
+                                Sense.FORWARD,
+                                RunMode.RUN_WITHOUT_ENCODER,
+                                new Written.Powered(power)),
+                        ZeroPower.BRAKE));
+        return asked;
+    }
+
+    private static Map<DeviceName, Boolean> pressed(RigWorld world) {
+        Map<DeviceName, Boolean> pressed = new HashMap<>();
+        for (RigWorld.SwitchReading reading : world.switches()) {
+            pressed.put(reading.name(), reading.pressed());
+        }
+        return pressed;
+    }
+
+    @Test
+    public void aLiftsSwitchesArePressedOnlyWhileItsCarriageIsAtTheirStop() {
+        RigWorld world = RigWorld.of(aLiftWithSwitches(0));
+        assertEquals(Map.of(LIFT_DOWN, true, LIFT_UP, false), pressed(world));
+        assertEquals(
+                new RigWorld.SwitchReading(LIFT_DOWN, Valid.value(MechanismName.of("lift")), HardStop.LOWER, true),
+                world.switches().get(0));
+
+        RigWorld rising = run(world, liftPowered(0.5), 0.1);
+        assertEquals(Map.of(LIFT_DOWN, false, LIFT_UP, false), pressed(rising));
+
+        RigWorld raised = run(world, liftPowered(0.5), 3);
+        assertEquals(Map.of(LIFT_DOWN, false, LIFT_UP, true), pressed(raised));
+        assertEquals(0.6, raised.lifts().get(0).metres(), 1e-12);
+        assertEquals(8.5 / 2, raised.lifts().get(0).amps(), 1e-9);
+    }
+
+    @Test
+    public void aLiftHeldAtNoPowerMidTravelFallsToItsLowerStopAndPressesTheSwitchThere() {
+        RigWorld world = RigWorld.of(aLiftWithSwitches(0.3));
+
+        RigWorld falling = run(world, liftPowered(0), 1);
+        RigWorld fallen = run(world, liftPowered(0), 30);
+
+        RigWorld.LiftReading early = falling.lifts().get(0);
+        assertTrue(early.metres() + " m", early.metres() < 0.3 && early.metres() > 0);
+        assertTrue(early.metresPerSecond() + " m/s", early.metresPerSecond() < 0);
+        assertEquals(HardStop.LOWER, fallen.lifts().get(0).stop());
+        assertEquals(0, fallen.lifts().get(0).metres(), 0);
+        assertEquals(Map.of(LIFT_DOWN, true, LIFT_UP, false), pressed(fallen));
+    }
+
+    @Test
+    public void aLiftsMotorReportsTheMotorShaftWoundOntoTheSpool() {
+        RigWorld raised = run(RigWorld.of(aLiftWithSwitches(0)), liftPowered(1), 3);
+
+        Encoder lift = raised.reports(liftPowered(1)).get(LIFT);
+
+        assertEquals(Math.round(0.6 / (Math.PI * 0.04) * 20 * 28), lift.position());
     }
 
     @Test

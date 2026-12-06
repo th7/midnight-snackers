@@ -15,10 +15,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.firstinspires.ftc.teamcode.sim.TinyHttpServer.Response;
-import org.firstinspires.ftc.teamcode.simcore.ArmDirection;
 import org.firstinspires.ftc.teamcode.simcore.ArmValue;
 import org.firstinspires.ftc.teamcode.simcore.Checked;
+import org.firstinspires.ftc.teamcode.simcore.LiftValue;
 import org.firstinspires.ftc.teamcode.simcore.MechanismKind;
+import org.firstinspires.ftc.teamcode.simcore.MechanismValue;
+import org.firstinspires.ftc.teamcode.simcore.RaiseDirection;
 import org.firstinspires.ftc.teamcode.simcore.RevMotor;
 import org.firstinspires.ftc.teamcode.simcore.Rig;
 import org.firstinspires.ftc.teamcode.simcore.RigFile;
@@ -273,7 +275,7 @@ final class SimRigs {
 
     static JsonObject fileJson(Rig rig) {
         JsonObject file = new JsonObject();
-        file.addProperty(FORMAT, RigFile.FORMAT);
+        file.addProperty(FORMAT, RigFile.formatOf(rig));
         file.add(MECHANISMS, mechanismsJson(rig));
         return file;
     }
@@ -303,39 +305,43 @@ final class SimRigs {
             one.addProperty("kind", kind.asked());
             one.addProperty("label", kind.label());
             one.addProperty("says", kind.says());
-            switch (kind) {
-                case ARM -> {
-                    JsonArray values = new JsonArray();
-                    for (ArmValue value : ArmValue.values()) {
-                        JsonObject described = new JsonObject();
-                        described.addProperty("name", value.asked());
-                        described.addProperty("label", value.label());
-                        described.addProperty("unit", value.unit());
-                        described.addProperty("says", value.says());
-                        described.addProperty("least", value.least());
-                        described.addProperty("most", value.most());
-                        described.addProperty("byDefault", value.byDefault());
-                        values.add(described);
-                    }
-                    one.add("values", values);
-                    JsonArray motors = new JsonArray();
-                    for (RevMotor motor : RevMotor.values()) {
-                        motors.add(motor.label());
-                    }
-                    one.add("motors", motors);
-                    JsonArray directions = new JsonArray();
-                    for (ArmDirection direction : ArmDirection.values()) {
-                        JsonObject way = new JsonObject();
-                        way.addProperty("name", direction.asked());
-                        way.addProperty("says", direction.says());
-                        directions.add(way);
-                    }
-                    one.add("directions", directions);
-                }
+            JsonArray values = new JsonArray();
+            for (MechanismValue value : valuesOf(kind)) {
+                JsonObject described = new JsonObject();
+                described.addProperty("name", value.asked());
+                described.addProperty("label", value.label());
+                described.addProperty("unit", value.unit());
+                described.addProperty("says", value.says());
+                described.addProperty("least", value.least());
+                described.addProperty("most", value.most());
+                described.addProperty("byDefault", value.byDefault());
+                values.add(described);
             }
+            one.add("values", values);
+            JsonArray motors = new JsonArray();
+            for (RevMotor motor : RevMotor.values()) {
+                motors.add(motor.label());
+            }
+            one.add("motors", motors);
+            JsonArray directions = new JsonArray();
+            for (RaiseDirection direction : RaiseDirection.values()) {
+                JsonObject way = new JsonObject();
+                way.addProperty("name", direction.asked());
+                way.addProperty("says", direction.says());
+                directions.add(way);
+            }
+            one.add("directions", directions);
+            one.add("switches", GSON.toJsonTree(RigFile.switchTexts()));
             kinds.add(one);
         }
         return kinds;
+    }
+
+    private static MechanismValue[] valuesOf(MechanismKind kind) {
+        return switch (kind) {
+            case ARM -> ArmValue.values();
+            case LIFT -> LiftValue.values();
+        };
     }
 
     private static Response refused(int status, String rule) {

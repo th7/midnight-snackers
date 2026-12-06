@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.Test;
 
 public class RigTest {
@@ -14,8 +15,8 @@ public class RigTest {
     private static Rig.Mechanism anArm(String name, String motorName) {
         return new Rig.ArmMechanism(
                 Valid.value(MechanismName.of(name)),
-                Valid.value(
-                        Arm.of(RevMotor.HD_HEX, Map.of(), Valid.value(DeviceName.of(motorName)), ArmDirection.RAISES)));
+                Valid.value(Arm.of(
+                        RevMotor.HD_HEX, Map.of(), Valid.value(DeviceName.of(motorName)), RaiseDirection.RAISES)));
     }
 
     @Test
@@ -99,10 +100,44 @@ public class RigTest {
     }
 
     @Test
+    public void aLiftAddedToARigIsTheDefaultLiftNamedLiftOrTheFirstNumberAfterItThatIsFree() {
+        Rig one = Valid.value(Valid.value(Rig.of(List.of(anArm("arm", "lift")))).adding(MechanismKind.LIFT));
+
+        Rig.LiftMechanism lift = (Rig.LiftMechanism) one.mechanisms().get(1);
+        assertEquals("lift2", lift.name().name());
+        assertEquals("lift2", lift.lift().motorName().name());
+        assertEquals(RevMotor.HD_HEX, lift.lift().motor());
+        assertEquals(20, lift.lift().value(LiftValue.GEAR_RATIO), 0);
+        assertEquals(LimitSwitches.none(), lift.switches());
+    }
+
+    @Test
+    public void aMechanismsLimitSwitchesAreTouchSensorsAmongTheRigsDevices() {
+        DeviceName liftDown = Valid.value(DeviceName.of("liftDown"));
+        DeviceName liftUp = Valid.value(DeviceName.of("liftUp"));
+        Lift lift = Valid.value(
+                Lift.of(RevMotor.HD_HEX, Map.of(), Valid.value(DeviceName.of("lift")), RaiseDirection.RAISES));
+        Rig rig = Valid.value(Rig.of(List.of(new Rig.LiftMechanism(
+                Valid.value(MechanismName.of("lift")),
+                lift,
+                new LimitSwitches(Optional.of(liftDown), Optional.of(liftUp))))));
+
+        assertEquals(
+                List.of(
+                        new Rig.Device(Valid.value(DeviceName.of("lift")), Rig.DeviceKind.MOTOR),
+                        new Rig.Device(liftDown, Rig.DeviceKind.TOUCH_SENSOR),
+                        new Rig.Device(liftUp, Rig.DeviceKind.TOUCH_SENSOR)),
+                rig.devices());
+    }
+
+    @Test
     public void eachKindIsNamedAsTheFileAndTheRigTabNameIt() {
         assertEquals("arm", MechanismKind.ARM.asked());
         assertEquals("Arm", MechanismKind.ARM.label());
+        assertEquals("lift", MechanismKind.LIFT.asked());
+        assertEquals("Lift", MechanismKind.LIFT.label());
         assertEquals(MechanismKind.ARM, Valid.value(MechanismKind.named("arm")));
-        assertEquals("a mechanism's kind is arm, not 'trebuchet'", rejection(MechanismKind.named("trebuchet")));
+        assertEquals(MechanismKind.LIFT, Valid.value(MechanismKind.named("lift")));
+        assertEquals("a mechanism's kind is arm, lift, not 'trebuchet'", rejection(MechanismKind.named("trebuchet")));
     }
 }

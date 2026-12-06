@@ -13,6 +13,7 @@ const RENAMED = 'wrist';
 const GEARED_40 = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":40,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30}]}';
 const GEARED_0 = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":0,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30}]}';
 const EMPTIED = '{"mechanisms":[]}';
+const LIFT_SWITCHED = '{"mechanisms":[{"kind":"lift","name":"lift","motor":"REV HD Hex (bare)","motor_name":"lift","direction":"raises","lower_switch":"liftDown","gear_ratio":20,"spool_diameter_m":0.04,"mass_kg":1,"lower_stop_m":0,"upper_stop_m":0.6,"start_m":0}]}';
 const WIDE = { width: 1280, height: 900 };
 const PHONE = { width: 320, height: 568 };
 
@@ -57,6 +58,8 @@ const ROUTES = {
   [`PUT /sim/rigs/${NAMED} ${canonical(GEARED_40)}`]: ['geared', 200],
   [`PUT /sim/rigs/${NAMED} ${canonical(GEARED_0)}`]: ['refused', 400],
   [`PUT /sim/rigs/${NAMED} ${canonical(EMPTIED)}`]: ['emptied', 200],
+  [`POST /sim/rigs/${NAMED}/mechanisms?kind=lift`]: ['lifted', 200],
+  [`PUT /sim/rigs/${NAMED} ${canonical(LIFT_SWITCHED)}`]: ['switched', 200],
   [`POST /sim/rigs/${NAMED}/rename?to=${RENAMED}`]: ['renamed', 200],
   [`DELETE /sim/rigs/${RENAMED}`]: ['deleted', 200]
 };
@@ -236,6 +239,38 @@ async function aRemovedArmIsGoneFromTheFile(page) {
   check(lastSent() === `PUT /sim/rigs/${NAMED} ${canonical(EMPTIED)}`, `removing the arm sent ${lastSent()}`);
 }
 
+async function anAddedLiftTakesALimitSwitchAtItsLowerStopByName(page) {
+  await page.locator('#rig-add [data-kind="lift"]').click(WHILE_A_VIEW_DRAWS);
+  check(await untilTrue(page, () => document.querySelectorAll('#rig-mechanisms details[data-kind="lift"]').length === 1),
+        'adding a lift sets out no lift');
+  check(lastSent() === `POST /sim/rigs/${NAMED}/mechanisms?kind=lift`, `adding a lift sent ${lastSent()}`);
+  check((await message(page)).startsWith('Added a lift'), `adding a lift says "${await message(page)}"`);
+  const lift = ANSWERED.listing.kinds.find((kind) => kind.kind === 'lift');
+  for (const value of lift.values) {
+    const row = page.locator(`#rig [data-mechanism="0"][data-value="${value.name}"]`);
+    const label = await row.locator('.setting-label').textContent();
+    const unit = await row.locator('.unit').textContent();
+    check(label === value.label, `the lift's ${value.name} is labeled "${label}", not "${value.label}"`);
+    check(unit === value.unit, `the lift's ${value.name} is in "${unit}", not "${value.unit}"`);
+  }
+  for (const key of lift.switches) {
+    const shown = await valueField(page, key).inputValue();
+    check(shown === '', `a new lift's ${key} shows "${shown}", not none`);
+  }
+  await valueField(page, 'lower_switch').fill('liftDown');
+  await valueField(page, 'lower_switch').press('Tab');
+  check(await untilTrue(page, () => document.getElementById('rig-message').textContent.indexOf('Saved') === 0),
+        `naming the lower switch liftDown says "${await message(page)}"`);
+  check(lastSent() === `PUT /sim/rigs/${NAMED} ${canonical(LIFT_SWITCHED)}`,
+        `naming the lower switch liftDown sent ${lastSent()}`);
+  const upper = await valueField(page, 'upper_switch').inputValue();
+  check(upper === '', `the upper switch shows "${upper}" once the lower is named`);
+  await page.locator('#rig-mechanisms summary .remove').click(WHILE_A_VIEW_DRAWS);
+  check(await untilTrue(page, () => document.querySelectorAll('#rig-mechanisms details').length === 0),
+        'removing the lift leaves it set out');
+  check(lastSent() === `PUT /sim/rigs/${NAMED} ${canonical(EMPTIED)}`, `removing the lift sent ${lastSent()}`);
+}
+
 async function aRigIsRenamedAndDeletedOnlyOnceAsked(page) {
   await page.locator('#rig-rename-name').fill(RENAMED);
   await page.locator('#rig-rename').click(WHILE_A_VIEW_DRAWS);
@@ -293,6 +328,7 @@ async function main() {
     await aChangedValueSavesTheWholeRig(page);
     await anOutOfRangeValueIsRefusedBesideItAndNothingSaved(page);
     await aRemovedArmIsGoneFromTheFile(page);
+    await anAddedLiftTakesALimitSwitchAtItsLowerStopByName(page);
     await aRigIsRenamedAndDeletedOnlyOnceAsked(page);
     const broke = await page.evaluate(() => window.simulatorPage.broke);
     check(broke.length === 0, `the dashboard broke: ${JSON.stringify(broke)}`);
@@ -322,7 +358,7 @@ async function main() {
   }
   console.log('the Rig tab comes after Robot, refuses a rig named as no file can be saying why, creates arm-test,'
       + ' adds an arm setting out its values with their labels, units and ranges, saves the whole rig on a change,'
-      + ' refuses a gear ratio of 0 beside it saving nothing, removes the arm, renames the rig, deletes it only once'
+      + ' refuses a gear ratio of 0 beside it saving nothing, removes the arm, adds a lift and names a limit switch at its lower stop, renames the rig, deletes it only once'
       + ' asked, lists a rig in a newer format saying why it cannot be read, and fits a phone.');
 }
 

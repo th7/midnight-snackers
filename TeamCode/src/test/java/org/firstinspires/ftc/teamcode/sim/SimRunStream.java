@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.firstinspires.ftc.teamcode.simcore.Field;
 import org.firstinspires.ftc.teamcode.simcore.Flywheels;
+import org.firstinspires.ftc.teamcode.simcore.RigFile;
 import org.firstinspires.ftc.teamcode.simcore.RigWorld;
 import org.firstinspires.ftc.teamcode.simcore.RobotDescription;
 
@@ -70,6 +71,11 @@ public final class SimRunStream {
         public static String cannotRunOnARig(int childProtocol) {
             return "wrong protocol: the simulator speaks " + childProtocol + " and cannot run on a rig; a rig needs "
                     + RIG_PROTOCOL;
+        }
+
+        public static String cannotRunALiftOrSwitch(int childProtocol) {
+            return "wrong protocol: the simulator speaks " + childProtocol
+                    + " and cannot run a rig with a lift or a limit switch; that needs " + LIFT_PROTOCOL;
         }
 
         public static String couldNotStartChild() {
@@ -150,13 +156,15 @@ public final class SimRunStream {
         }
     }
 
-    public static final int PROTOCOL = 15;
+    public static final int PROTOCOL = 16;
 
     public static final int OLDEST_PROTOCOL_READ = 1;
 
     public static final int DEAD_WHEELS_PROTOCOL = 14;
 
     public static final int RIG_PROTOCOL = 15;
+
+    public static final int LIFT_PROTOCOL = 16;
 
     public static final class WrongProtocol extends RuntimeException {
         public final int childProtocol;
@@ -257,6 +265,20 @@ public final class SimRunStream {
                             + protocol
                             + ", which runs an op mode only on the field; running one on a rig needs protocol "
                             + RIG_PROTOCOL
+                            + ": the sources are older than the server. Pull develop.");
+        }
+        if (placement instanceof SimDriverStation.Placement.OnARig onARig
+                && protocol < LIFT_PROTOCOL
+                && RigFile.formatOf(onARig.rig()) > RigFile.ARMS_ONLY_FORMAT) {
+            return new Handshake(
+                    protocol,
+                    null,
+                    Outcome.cannotRunALiftOrSwitch(protocol),
+                    "the simulator in these sources speaks protocol "
+                            + protocol
+                            + ", which runs a rig of arms only; this rig has a lift or a limit switch, which needs"
+                            + " protocol "
+                            + LIFT_PROTOCOL
                             + ": the sources are older than the server. Pull develop.");
         }
         if (protocol < DEAD_WHEELS_PROTOCOL) {
@@ -397,7 +419,7 @@ public final class SimRunStream {
         t.add("packets", packetsJson(tick.packets));
         JsonObject rig = new JsonObject();
         JsonArray arms = new JsonArray();
-        for (RigWorld.Reading reading : onARig.arms()) {
+        for (RigWorld.ArmReading reading : onARig.readings().arms()) {
             JsonObject arm = new JsonObject();
             arm.addProperty("name", reading.name().name());
             arm.addProperty("motor", reading.motor().name());
@@ -409,6 +431,29 @@ public final class SimRunStream {
             arms.add(arm);
         }
         rig.add("arms", arms);
+        JsonArray lifts = new JsonArray();
+        for (RigWorld.LiftReading reading : onARig.readings().lifts()) {
+            JsonObject lift = new JsonObject();
+            lift.addProperty("name", reading.name().name());
+            lift.addProperty("motor", reading.motor().name());
+            lift.add("m", GSON.toJsonTree(reading.metres()));
+            lift.add("mPerS", GSON.toJsonTree(reading.metresPerSecond()));
+            lift.add("power", GSON.toJsonTree(reading.power()));
+            lift.add("amps", GSON.toJsonTree(reading.amps()));
+            lift.addProperty("stop", reading.stop().name().toLowerCase(Locale.ROOT));
+            lifts.add(lift);
+        }
+        rig.add("lifts", lifts);
+        JsonArray switches = new JsonArray();
+        for (RigWorld.SwitchReading reading : onARig.readings().switches()) {
+            JsonObject one = new JsonObject();
+            one.addProperty("name", reading.name().name());
+            one.addProperty("mechanism", reading.mechanism().name());
+            one.addProperty("at", reading.at().name().toLowerCase(Locale.ROOT));
+            one.addProperty("pressed", reading.pressed());
+            switches.add(one);
+        }
+        rig.add("switches", switches);
         rig.add("idled", GSON.toJsonTree(onARig.idled()));
         t.add("rig", rig);
         return t;

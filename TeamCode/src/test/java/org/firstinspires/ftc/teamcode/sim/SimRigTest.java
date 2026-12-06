@@ -7,10 +7,11 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.TouchSensor;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import java.util.ArrayList;
 import java.util.List;
-import org.firstinspires.ftc.teamcode.simcore.ArmStop;
+import org.firstinspires.ftc.teamcode.simcore.HardStop;
 import org.firstinspires.ftc.teamcode.simcore.Rig;
 import org.firstinspires.ftc.teamcode.simcore.RigName;
 import org.firstinspires.ftc.teamcode.simcore.RigWorld;
@@ -79,19 +80,144 @@ public class SimRigTest {
                 .ticks();
     }
 
-    private static RigWorld.Reading armAt(SimRecording.Tick tick) {
-        return ((SimRecording.Where.OnARig) tick.where).arms().get(0);
+    private static RigWorld.ArmReading armAt(SimRecording.Tick tick) {
+        return ((SimRecording.Where.OnARig) tick.where).readings().arms().get(0);
+    }
+
+    private static final String A_LIFT = "{\"format\":2,\"mechanisms\":[{\"kind\":\"lift\",\"name\":\"lift\","
+            + "\"motor\":\"REV HD Hex (bare)\",\"motor_name\":\"lift\",\"direction\":\"raises\","
+            + "\"lower_switch\":\"liftDown\",\"gear_ratio\":20,\"spool_diameter_m\":0.04,\"mass_kg\":1,"
+            + "\"lower_stop_m\":0,\"upper_stop_m\":0.6,\"start_m\":0.3}]}";
+
+    static Rig aLiftWithASwitchAtItsLowerStop() {
+        return Valid.value(SimRigs.read(A_LIFT));
+    }
+
+    static final class LowersTheLiftUntilItsSwitch extends OpMode {
+        DcMotorEx lift;
+        TouchSensor liftDown;
+        final List<Boolean> pressed = new ArrayList<>();
+
+        @Override
+        public void init() {
+            lift = hardwareMap.get(DcMotorEx.class, "lift");
+            lift.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            liftDown = hardwareMap.get(TouchSensor.class, "liftDown");
+        }
+
+        @Override
+        public void loop() {
+            pressed.add(liftDown.isPressed());
+            lift.setPower(liftDown.isPressed() ? 0 : -0.5);
+        }
+    }
+
+    static final class HoldsTheLiftAtNoPower extends OpMode {
+        DcMotorEx lift;
+
+        @Override
+        public void init() {
+            lift = hardwareMap.get(DcMotorEx.class, "lift");
+            lift.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        }
+
+        @Override
+        public void loop() {
+            lift.setPower(0);
+        }
+    }
+
+    private static RigWorld.LiftReading liftAt(SimRecording.Tick tick) {
+        return ((SimRecording.Where.OnARig) tick.where).readings().lifts().get(0);
+    }
+
+    private static boolean switchPressedAt(SimRecording.Tick tick) {
+        return ((SimRecording.Where.OnARig) tick.where)
+                .readings()
+                .switches()
+                .get(0)
+                .pressed();
+    }
+
+    @Test
+    public void aLiftDrivenDownUntilItsLowerSwitchReadsPressedStopsAtTheBottomAsTheSwitchCloses() {
+        LowersTheLiftUntilItsSwitch opMode = new LowersTheLiftUntilItsSwitch();
+
+        List<SimRecording.Tick> ticks = run(aLiftWithASwitchAtItsLowerStop(), opMode, 3);
+
+        RigWorld.LiftReading last = liftAt(ticks.get(ticks.size() - 1));
+        assertEquals(HardStop.LOWER, last.stop());
+        assertEquals(0, last.metres(), 0);
+        assertEquals(0, last.power(), 0);
+        assertEquals(false, opMode.pressed.get(0));
+        assertTrue(opMode.liftDown.isPressed());
+        int arrived = -1;
+        int closed = -1;
+        for (int at = 0; at < ticks.size(); at++) {
+            if (arrived < 0 && liftAt(ticks.get(at)).stop() == HardStop.LOWER) {
+                arrived = at;
+            }
+            if (closed < 0 && switchPressedAt(ticks.get(at))) {
+                closed = at;
+            }
+        }
+        assertTrue("arrived at tick " + arrived, arrived > 0);
+        assertEquals(arrived, closed);
+    }
+
+    @Test
+    public void aLiftHeldAtNoPowerMidTravelFallsToItsLowerStopUnderGravity() {
+        List<SimRecording.Tick> ticks = run(aLiftWithASwitchAtItsLowerStop(), new HoldsTheLiftAtNoPower(), 10);
+
+        RigWorld.LiftReading early = liftAt(ticks.get(5));
+        RigWorld.LiftReading last = liftAt(ticks.get(ticks.size() - 1));
+        assertTrue(early.metres() + " m", early.metres() < 0.3 && early.metresPerSecond() < 0);
+        assertEquals(HardStop.LOWER, last.stop());
+        assertTrue(switchPressedAt(ticks.get(ticks.size() - 1)));
+    }
+
+    @Test
+    public void anArmsUpperSwitchReadsPressedOnlyWhileTheArmIsAtItsUpperStop() {
+        Rig rig = Valid.value(SimRigs.read(AN_ARM.replace("START", "-30")
+                .replace("\"format\":1", "\"format\":2")
+                .replace("\"direction\":\"raises\",", "\"direction\":\"raises\",\"upper_switch\":\"armUp\",")));
+        List<Boolean> read = new ArrayList<>();
+        OpMode opMode = new OpMode() {
+            DcMotorEx arm;
+            TouchSensor armUp;
+
+            @Override
+            public void init() {
+                arm = hardwareMap.get(DcMotorEx.class, "arm");
+                armUp = hardwareMap.touchSensor.get("armUp");
+            }
+
+            @Override
+            public void loop() {
+                read.add(armUp.isPressed());
+                arm.setPower(time < 2 ? 0.5 : 0);
+            }
+        };
+
+        List<SimRecording.Tick> ticks = run(rig, opMode, 1.5);
+
+        for (int at = 1; at < ticks.size(); at++) {
+            assertEquals("tick " + at, armAt(ticks.get(at)).stop() == HardStop.UPPER, switchPressedAt(ticks.get(at)));
+        }
+        assertEquals(false, read.get(0));
+        assertEquals(true, read.get(read.size() - 1));
+        assertEquals(HardStop.UPPER, armAt(ticks.get(ticks.size() - 1)).stop());
     }
 
     @Test
     public void halfPowerRaisesTheArmToItsUpperStopWhereItsCurrentClimbsToStall() {
         List<SimRecording.Tick> ticks = run(rigStartingAt(-30), new PowersTheArm(0.5), 3);
 
-        RigWorld.Reading early = armAt(ticks.get(2));
-        RigWorld.Reading last = armAt(ticks.get(ticks.size() - 1));
-        assertEquals(ArmStop.NONE, early.stop());
+        RigWorld.ArmReading early = armAt(ticks.get(2));
+        RigWorld.ArmReading last = armAt(ticks.get(ticks.size() - 1));
+        assertEquals(HardStop.NONE, early.stop());
         assertTrue(early.amps() + " A", early.amps() < 4.25);
-        assertEquals(ArmStop.UPPER, last.stop());
+        assertEquals(HardStop.UPPER, last.stop());
         assertEquals(90, last.degrees(), 1e-9);
         assertEquals(4.25, last.amps(), 1e-9);
         assertEquals(0.5, last.power(), 0);
@@ -101,8 +227,8 @@ public class SimRigTest {
     public void noPowerBelowTheUpperStopLetsTheArmFallToItsLowerStop() {
         List<SimRecording.Tick> ticks = run(rigStartingAt(45), new PowersTheArm(0), 5);
 
-        RigWorld.Reading last = armAt(ticks.get(ticks.size() - 1));
-        assertEquals(ArmStop.LOWER, last.stop());
+        RigWorld.ArmReading last = armAt(ticks.get(ticks.size() - 1));
+        assertEquals(HardStop.LOWER, last.stop());
         assertEquals(-30, last.degrees(), 1e-9);
     }
 

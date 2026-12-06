@@ -12,7 +12,7 @@ public final class Arm {
     private final RevMotor motor;
     private final EnumMap<ArmValue, Double> values;
     private final DeviceName motorName;
-    private final ArmDirection direction;
+    private final RaiseDirection direction;
 
     public record State(double radians, double radiansPerSecond) {
         public double degrees() {
@@ -20,9 +20,9 @@ public final class Arm {
         }
     }
 
-    public record Stepped(State state, double amps, ArmStop stop) {}
+    public record Stepped(State state, double amps, HardStop stop) {}
 
-    private Arm(RevMotor motor, EnumMap<ArmValue, Double> values, DeviceName motorName, ArmDirection direction) {
+    private Arm(RevMotor motor, EnumMap<ArmValue, Double> values, DeviceName motorName, RaiseDirection direction) {
         this.motor = motor;
         this.values = values;
         this.motorName = motorName;
@@ -30,7 +30,7 @@ public final class Arm {
     }
 
     public static Checked<Arm> of(
-            RevMotor motor, Map<ArmValue, Double> given, DeviceName motorName, ArmDirection direction) {
+            RevMotor motor, Map<ArmValue, Double> given, DeviceName motorName, RaiseDirection direction) {
         EnumMap<ArmValue, Double> values = new EnumMap<>(ArmValue.class);
         for (ArmValue value : ArmValue.values()) {
             Double asked = given.get(value);
@@ -67,7 +67,7 @@ public final class Arm {
         return motorName;
     }
 
-    public ArmDirection direction() {
+    public RaiseDirection direction() {
         return direction;
     }
 
@@ -75,19 +75,12 @@ public final class Arm {
         return new State(radiansOf(ArmValue.START), 0);
     }
 
-    public ArmStop stopAt(State state) {
-        if (state.radians() <= radiansOf(ArmValue.LOWER_STOP)) {
-            return ArmStop.LOWER;
-        }
-        if (state.radians() >= radiansOf(ArmValue.UPPER_STOP)) {
-            return ArmStop.UPPER;
-        }
-        return ArmStop.NONE;
+    public HardStop stopAt(State state) {
+        return axis().stopAt(state.radians());
     }
 
     public Stepped step(State state, MotorDrive drive, Seconds dt) {
-        int substeps = (int)
-                StrictMath.max(1, StrictMath.min(MOST_SUBSTEPS, StrictMath.ceil(dt.value() / LONGEST_SUBSTEP_SECONDS)));
+        int substeps = Axis.substeps(dt, LONGEST_SUBSTEP_SECONDS, MOST_SUBSTEPS);
         double h = dt.value() / substeps;
         State now = state;
         for (int substep = 0; substep < substeps; substep++) {
@@ -106,37 +99,21 @@ public final class Arm {
     private State substep(State state, MotorDrive drive, double h) {
         double mass = value(ArmValue.MASS);
         double reach = value(ArmValue.PIVOT_TO_MASS);
-        double inertia = mass * reach * reach;
-        double gravity = -mass * STANDARD_GRAVITY * reach * StrictMath.cos(state.radians());
+        double pushed = -mass * STANDARD_GRAVITY * reach * StrictMath.cos(state.radians());
         double gear = value(ArmValue.GEAR_RATIO);
-        double pushed = gravity;
         double damping = 0;
         if (drive instanceof MotorDrive.Driven driven) {
             pushed += direction.sign() * gear * motor.torque(driven.volts(), 0);
             damping = gear * gear * motor.stallNewtonMetres() / motor.freeRadiansPerSecond();
         }
-        double radians;
-        double radiansPerSecond;
-        if (damping > 0) {
-            double rate = damping / inertia;
-            double settled = pushed / damping;
-            double left = StrictMath.exp(-rate * h);
-            radiansPerSecond = settled + (state.radiansPerSecond() - settled) * left;
-            radians = state.radians() + settled * h + (state.radiansPerSecond() - settled) * (1 - left) / rate;
-        } else {
-            double accelerating = pushed / inertia;
-            radiansPerSecond = state.radiansPerSecond() + accelerating * h;
-            radians = state.radians() + state.radiansPerSecond() * h + accelerating * h * h / 2;
-        }
-        double lower = radiansOf(ArmValue.LOWER_STOP);
-        double upper = radiansOf(ArmValue.UPPER_STOP);
-        if (radians >= upper) {
-            return new State(upper, 0);
-        }
-        if (radians <= lower) {
-            return new State(lower, 0);
-        }
-        return new State(radians, radiansPerSecond);
+        Axis.At moved = axis().moved(new Axis.At(state.radians(), state.radiansPerSecond()), pushed, damping, h);
+        return new State(moved.place(), moved.rate());
+    }
+
+    private Axis axis() {
+        double reach = value(ArmValue.PIVOT_TO_MASS);
+        return new Axis(
+                value(ArmValue.MASS) * reach * reach, radiansOf(ArmValue.LOWER_STOP), radiansOf(ArmValue.UPPER_STOP));
     }
 
     private double amps(State state, MotorDrive drive) {

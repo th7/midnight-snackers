@@ -23,12 +23,12 @@ public class ArmTest {
         return values;
     }
 
-    private static Arm arm(RevMotor motor, ArmDirection direction, Object... pairs) {
+    private static Arm arm(RevMotor motor, RaiseDirection direction, Object... pairs) {
         return Valid.value(Arm.of(motor, values(pairs), Valid.value(DeviceName.of("arm")), direction));
     }
 
     private static Arm arm(Object... pairs) {
-        return arm(RevMotor.HD_HEX, ArmDirection.RAISES, pairs);
+        return arm(RevMotor.HD_HEX, RaiseDirection.RAISES, pairs);
     }
 
     private static Arm.Stepped run(Arm arm, MotorDrive drive, double seconds) {
@@ -75,14 +75,14 @@ public class ArmTest {
                         RevMotor.HD_HEX,
                         values(ArmValue.GEAR_RATIO, 0.5),
                         Valid.value(DeviceName.of("arm")),
-                        ArmDirection.RAISES)));
+                        RaiseDirection.RAISES)));
         assertEquals(
                 "Arm mass is from 0.01 to 20.0 kg, not NaN",
                 rejection(Arm.of(
                         RevMotor.HD_HEX,
                         values(ArmValue.MASS, Double.NaN),
                         Valid.value(DeviceName.of("arm")),
-                        ArmDirection.RAISES)));
+                        RaiseDirection.RAISES)));
     }
 
     @Test
@@ -95,10 +95,10 @@ public class ArmTest {
                         RevMotor.HD_HEX,
                         values(ArmValue.LOWER_STOP, 90, ArmValue.UPPER_STOP, 45, ArmValue.START, 60),
                         name,
-                        ArmDirection.RAISES)));
+                        RaiseDirection.RAISES)));
         assertEquals(
                 "an arm starts between its stops, -30.0 to 90.0 deg, not at 100.0 deg",
-                rejection(Arm.of(RevMotor.HD_HEX, values(ArmValue.START, 100), name, ArmDirection.RAISES)));
+                rejection(Arm.of(RevMotor.HD_HEX, values(ArmValue.START, 100), name, RaiseDirection.RAISES)));
     }
 
     @Test
@@ -109,12 +109,12 @@ public class ArmTest {
         assertTrue(
                 "rising: " + rising,
                 rising.state().degrees() > -30 && rising.state().radiansPerSecond() > 0);
-        assertEquals(ArmStop.NONE, rising.stop());
+        assertEquals(HardStop.NONE, rising.stop());
 
         Arm.Stepped stalled = run(arm, MotorDrive.driven(6), 3);
         assertEquals(90, stalled.state().degrees(), 1e-9);
         assertEquals(0, stalled.state().radiansPerSecond(), 0);
-        assertEquals(ArmStop.UPPER, stalled.stop());
+        assertEquals(HardStop.UPPER, stalled.stop());
         assertEquals(4.25, stalled.amps(), 1e-9);
     }
 
@@ -125,7 +125,7 @@ public class ArmTest {
         Arm.Stepped fallen = run(arm, MotorDrive.coasting(), 3);
 
         assertEquals(-30, fallen.state().degrees(), 1e-9);
-        assertEquals(ArmStop.LOWER, fallen.stop());
+        assertEquals(HardStop.LOWER, fallen.stop());
         assertEquals(0, fallen.amps(), 0);
     }
 
@@ -167,11 +167,11 @@ public class ArmTest {
 
     @Test
     public void anArmSetToLowerOnPositivePowerFallsWhenDrivenForward() {
-        Arm arm = arm(RevMotor.CORE_HEX, ArmDirection.LOWERS, ArmValue.START, 60, ArmValue.GEAR_RATIO, 1);
+        Arm arm = arm(RevMotor.CORE_HEX, RaiseDirection.LOWERS, ArmValue.START, 60, ArmValue.GEAR_RATIO, 1);
 
         Arm.Stepped lowered = run(arm, MotorDrive.driven(12), 3);
 
-        assertEquals(ArmStop.LOWER, lowered.stop());
+        assertEquals(HardStop.LOWER, lowered.stop());
         assertEquals(4.4, lowered.amps(), 1e-9);
     }
 
@@ -188,11 +188,11 @@ public class ArmTest {
 
     @Test
     public void anArmSetToLowerOnPositivePowerCountsDownAsItRises() {
-        Arm arm = arm(RevMotor.CORE_HEX, ArmDirection.LOWERS, ArmValue.START, 0, ArmValue.GEAR_RATIO, 2);
+        Arm arm = arm(RevMotor.CORE_HEX, RaiseDirection.LOWERS, ArmValue.START, 0, ArmValue.GEAR_RATIO, 2);
 
         Arm.Stepped raised = run(arm, MotorDrive.driven(-12), 3);
 
-        assertEquals(ArmStop.UPPER, raised.stop());
+        assertEquals(HardStop.UPPER, raised.stop());
         assertEquals(-2 * 288 / 4.0, arm.count(raised.state()).ticks(), 1e-6);
     }
 }

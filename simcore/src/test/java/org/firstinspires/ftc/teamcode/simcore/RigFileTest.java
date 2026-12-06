@@ -5,6 +5,7 @@ import static org.junit.Assert.assertEquals;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.Test;
 
 public class RigFileTest {
@@ -40,6 +41,95 @@ public class RigFileTest {
         return new RigFile.Entry(texts, numbers);
     }
 
+    private static RigFile.Entry aLift(Object... changed) {
+        Map<String, String> texts = new LinkedHashMap<>();
+        texts.put("kind", "lift");
+        texts.put("name", "lift");
+        texts.put("motor", "REV HD Hex (bare)");
+        texts.put("motor_name", "lift");
+        texts.put("direction", "raises");
+        Map<String, Double> numbers = new LinkedHashMap<>();
+        numbers.put("gear_ratio", 20.0);
+        numbers.put("spool_diameter_m", 0.04);
+        numbers.put("mass_kg", 1.0);
+        numbers.put("lower_stop_m", 0.0);
+        numbers.put("upper_stop_m", 0.6);
+        numbers.put("start_m", 0.0);
+        for (int i = 0; i < changed.length; i += 2) {
+            String key = (String) changed[i];
+            Object value = changed[i + 1];
+            texts.remove(key);
+            numbers.remove(key);
+            if (value instanceof String text) {
+                texts.put(key, text);
+            } else if (value instanceof Number number) {
+                numbers.put(key, number.doubleValue());
+            }
+        }
+        return new RigFile.Entry(texts, numbers);
+    }
+
+    @Test
+    public void aLiftWithALimitSwitchAtItsLowerStopIsReadAndWrittenBack() {
+        Rig rig = Valid.value(RigFile.read(2, List.of(aLift("spool_diameter_m", 0.03, "lower_switch", "liftDown"))));
+
+        Rig.LiftMechanism lift = (Rig.LiftMechanism) rig.mechanisms().get(0);
+        assertEquals("lift", lift.name().name());
+        assertEquals(0.03, lift.lift().value(LiftValue.SPOOL_DIAMETER), 0);
+        assertEquals(
+                Optional.of(Valid.value(DeviceName.of("liftDown"))),
+                lift.switches().lower());
+        assertEquals(Optional.empty(), lift.switches().upper());
+        assertEquals(List.of(aLift("spool_diameter_m", 0.03, "lower_switch", "liftDown")), RigFile.entries(rig));
+        assertEquals(rig, Valid.value(RigFile.read(RigFile.FORMAT, RigFile.entries(rig))));
+    }
+
+    @Test
+    public void anArmMayHaveALimitSwitchAtEitherStop() {
+        Rig rig = Valid.value(RigFile.read(2, List.of(anArm("upper_switch", "armUp", "lower_switch", "armDown"))));
+
+        Rig.ArmMechanism arm = (Rig.ArmMechanism) rig.mechanisms().get(0);
+        assertEquals(
+                Optional.of(Valid.value(DeviceName.of("armDown"))),
+                arm.switches().lower());
+        assertEquals(
+                Optional.of(Valid.value(DeviceName.of("armUp"))), arm.switches().upper());
+    }
+
+    @Test
+    public void aRigOfArmsWithoutSwitchesIsWrittenInTheFirstFormatSoASimulatorFromBeforeLiftsStillReadsIt() {
+        assertEquals(2, RigFile.FORMAT);
+        assertEquals(1, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm())))));
+        assertEquals(2, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm("lower_switch", "armDown"))))));
+        assertEquals(2, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm(), aLift())))));
+    }
+
+    @Test
+    public void aSwitchIsNamedAsAnyDeviceIsAndNoDeviceInARigSharesItsName() {
+        assertEquals(
+                "mechanism 1 (lift): lower_switch: a device's name is not blank, not ''",
+                rejection(RigFile.read(2, List.of(aLift("lower_switch", "")))));
+        assertEquals(
+                "two devices are named 'lift', in lift and in lift",
+                rejection(RigFile.read(2, List.of(aLift("upper_switch", "lift")))));
+        assertEquals(
+                "mechanism 1 (lift): a lift's lower_switch is text, not 1.0",
+                rejection(RigFile.read(2, List.of(aLift("lower_switch", 1)))));
+    }
+
+    @Test
+    public void aLiftMissingAValueOrGivenAnArmsIsRefusedNamingIt() {
+        assertEquals(
+                "mechanism 1 (lift): a lift has a spool_diameter_m",
+                rejection(RigFile.read(2, List.of(aLift("spool_diameter_m", null)))));
+        assertEquals(
+                "mechanism 1 (lift): a lift has no pivot_to_mass_m",
+                rejection(RigFile.read(2, List.of(aLift("pivot_to_mass_m", 0.2)))));
+        assertEquals(
+                "mechanism 1 (lift): a lift starts between its stops, 0.0 to 0.6 m, not at 0.9 m",
+                rejection(RigFile.read(2, List.of(aLift("start_m", 0.9)))));
+    }
+
     @Test
     public void aFileInTheFormatThisSimulatorWritesIsReadAsTheRigItHolds() {
         Rig rig = Valid.value(RigFile.read(1, List.of(anArm("gear_ratio", 40, "motor", "REV Core Hex"))));
@@ -48,7 +138,7 @@ public class RigFileTest {
         assertEquals("arm", arm.name().name());
         assertEquals(RevMotor.CORE_HEX, arm.arm().motor());
         assertEquals(40, arm.arm().value(ArmValue.GEAR_RATIO), 0);
-        assertEquals(ArmDirection.RAISES, arm.arm().direction());
+        assertEquals(RaiseDirection.RAISES, arm.arm().direction());
         assertEquals("arm", arm.arm().motorName().name());
     }
 
@@ -56,7 +146,6 @@ public class RigFileTest {
     public void aRigWrittenAndReadBackIsTheSameRig() {
         Rig rig = Valid.value(RigFile.read(1, List.of(anArm("direction", "lowers", "start_deg", 10))));
 
-        assertEquals(1, RigFile.FORMAT);
         assertEquals(rig, Valid.value(RigFile.read(RigFile.FORMAT, RigFile.entries(rig))));
         assertEquals(List.of(anArm("direction", "lowers", "start_deg", 10)), RigFile.entries(rig));
     }
@@ -64,8 +153,8 @@ public class RigFileTest {
     @Test
     public void aFileStampedWithAFormatNewerThanAnyThisSimulatorReadsIsRefusedNamingTheVersion() {
         assertEquals(
-                "this rig is in format 2, newer than the 1 this simulator reads: pull develop",
-                rejection(RigFile.read(2, List.of(anArm()))));
+                "this rig is in format 3, newer than the 2 this simulator reads: pull develop",
+                rejection(RigFile.read(3, List.of(anArm()))));
         assertEquals("a rig's format is a whole number from 1, not 0.5", rejection(RigFile.read(0.5, List.of())));
         assertEquals(
                 "a rig's format is a whole number from 1, not NaN", rejection(RigFile.read(Double.NaN, List.of())));
@@ -74,7 +163,7 @@ public class RigFileTest {
     @Test
     public void aMechanismOfAKindNoRigHasIsRefusedNamingTheKinds() {
         assertEquals(
-                "mechanism 1: a mechanism's kind is arm, not 'trebuchet'",
+                "mechanism 1: a mechanism's kind is arm, lift, not 'trebuchet'",
                 rejection(RigFile.read(1, List.of(anArm("kind", "trebuchet")))));
     }
 
@@ -113,7 +202,7 @@ public class RigFileTest {
                 "mechanism 1 (arm): a motor is REV HD Hex (bare) or REV Core Hex, not 'NeveRest 40'",
                 rejection(RigFile.read(1, List.of(anArm("motor", "NeveRest 40")))));
         assertEquals(
-                "mechanism 1 (arm): an arm's direction is raises or lowers, not 'up'",
+                "mechanism 1 (arm): a direction is raises or lowers, not 'up'",
                 rejection(RigFile.read(1, List.of(anArm("direction", "up")))));
         assertEquals(
                 "mechanism 1 (arm): a device's name is not blank, not ''",

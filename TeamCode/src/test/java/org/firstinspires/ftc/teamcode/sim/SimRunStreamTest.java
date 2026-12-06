@@ -12,7 +12,6 @@ import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
 import org.firstinspires.ftc.teamcode.sim.SimRunStream.Outcome;
-import org.firstinspires.ftc.teamcode.simcore.ArmStop;
 import org.firstinspires.ftc.teamcode.simcore.Configuration;
 import org.firstinspires.ftc.teamcode.simcore.Constant;
 import org.firstinspires.ftc.teamcode.simcore.Constants;
@@ -23,6 +22,7 @@ import org.firstinspires.ftc.teamcode.simcore.Facing;
 import org.firstinspires.ftc.teamcode.simcore.Field;
 import org.firstinspires.ftc.teamcode.simcore.Flywheels;
 import org.firstinspires.ftc.teamcode.simcore.Handover;
+import org.firstinspires.ftc.teamcode.simcore.HardStop;
 import org.firstinspires.ftc.teamcode.simcore.HubMounting;
 import org.firstinspires.ftc.teamcode.simcore.Intake;
 import org.firstinspires.ftc.teamcode.simcore.Launch;
@@ -410,18 +410,76 @@ public class SimRunStreamTest {
     }
 
     @Test
+    public void aChildThatRunsALiftOrALimitSwitchSpeaksProtocolSixteen() {
+        assertEquals(16, SimRunStream.LIFT_PROTOCOL);
+        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.LIFT_PROTOCOL);
+    }
+
+    @Test
+    public void aChildFromBeforeLiftsIsRefusedARigWithALiftOrASwitchButStillRunsARigOfArms() {
+        int older = SimRunStream.LIFT_PROTOCOL - 1;
+        SimDriverStation.Placement.OnARig lifting = new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of("lift-test")), SimRigTest.aLiftWithASwitchAtItsLowerStop());
+
+        SimRunStream.Handshake withALift = SimRunStream.handshake(SimRunStream.helloOf(older), lifting);
+        SimRunStream.Handshake ofArms = SimRunStream.handshake(SimRunStream.helloOf(older), ON_ARM_TEST);
+
+        assertEquals(SimRunStream.Outcome.cannotRunALiftOrSwitch(older), withALift.outcome);
+        assertTrue(withALift.outcome, withALift.outcome.startsWith("wrong protocol"));
+        assertTrue(withALift.message, withALift.message.contains("protocol " + SimRunStream.LIFT_PROTOCOL));
+        assertTrue(withALift.message, withALift.message.contains("Pull develop"));
+        assertNull("a refused run is sent nothing", withALift.startLine);
+        assertFalse(ofArms.message, ofArms.refused());
+    }
+
+    @Test
+    public void aTickOnARigCarriesEachLiftAndEachLimitSwitchAsItReads() {
+        Heard heard = new Heard();
+        SimRecording.Tick onARig = SimRecording.Tick.at(0.5, new Pose2d(0, 0, 0), "", new double[0], List.of())
+                .onARig(
+                        new RigWorld.Readings(
+                                List.of(),
+                                List.of(new RigWorld.LiftReading(
+                                        Valid.value(MechanismName.of("lift")),
+                                        Valid.value(DeviceName.of("lift")),
+                                        0.12345,
+                                        -0.0567,
+                                        -0.5,
+                                        1.5,
+                                        HardStop.NONE)),
+                                List.of(new RigWorld.SwitchReading(
+                                        Valid.value(DeviceName.of("liftDown")),
+                                        Valid.value(MechanismName.of("lift")),
+                                        HardStop.LOWER,
+                                        false))),
+                        List.of())
+                .tick();
+
+        SimRunStream.accept(SimRunStream.tick(onARig), heard);
+
+        assertEquals(
+                "{\"arms\":[],\"lifts\":[{\"name\":\"lift\",\"motor\":\"lift\",\"m\":0.123,\"mPerS\":-0.057,"
+                        + "\"power\":-0.5,\"amps\":1.5,\"stop\":\"none\"}],\"switches\":[{\"name\":\"liftDown\","
+                        + "\"mechanism\":\"lift\",\"at\":\"lower\",\"pressed\":false}],\"idled\":[]}",
+                heard.ticks.get(0).getAsJsonObject("rig").toString());
+    }
+
+    @Test
     public void aTickOnARigCarriesEachArmAndTheDevicesIdledAndNoPose() {
         Heard heard = new Heard();
         SimRecording.Tick onARig = SimRecording.Tick.at(0.5, new Pose2d(0, 0, 0), "", new double[0], List.of())
                 .onARig(
-                        List.of(new RigWorld.Reading(
-                                Valid.value(MechanismName.of("arm")),
-                                Valid.value(DeviceName.of("arm")),
-                                12.34567,
-                                -45.6789,
-                                0.5,
-                                3.21,
-                                ArmStop.NONE)),
+                        new RigWorld.Readings(
+                                List.of(new RigWorld.ArmReading(
+                                        Valid.value(MechanismName.of("arm")),
+                                        Valid.value(DeviceName.of("arm")),
+                                        12.34567,
+                                        -45.6789,
+                                        0.5,
+                                        3.21,
+                                        HardStop.NONE)),
+                                List.of(),
+                                List.of()),
                         List.of("DcMotorEx leftFront"))
                 .tick();
 
@@ -433,7 +491,8 @@ public class SimRunStreamTest {
         assertFalse(tick.has("mechanisms"));
         assertEquals(
                 "{\"arms\":[{\"name\":\"arm\",\"motor\":\"arm\",\"deg\":12.346,\"degPerS\":-45.679,"
-                        + "\"power\":0.5,\"amps\":3.21,\"stop\":\"none\"}],\"idled\":[\"DcMotorEx leftFront\"]}",
+                        + "\"power\":0.5,\"amps\":3.21,\"stop\":\"none\"}],\"lifts\":[],\"switches\":[],"
+                        + "\"idled\":[\"DcMotorEx leftFront\"]}",
                 tick.getAsJsonObject("rig").toString());
     }
 

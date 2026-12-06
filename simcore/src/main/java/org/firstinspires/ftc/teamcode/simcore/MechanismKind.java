@@ -5,7 +5,11 @@ import java.util.List;
 import java.util.Locale;
 
 public enum MechanismKind {
-    ARM("Arm", "One motor through a gear ratio turns a mass about a pivot, against gravity, between two hard stops.");
+    ARM("Arm", "One motor through a gear ratio turns a mass about a pivot, against gravity, between two hard stops."),
+    LIFT(
+            "Lift",
+            "One motor through a gear ratio winds a spool that raises a carriage against gravity, between two hard"
+                    + " stops.");
 
     private final String label;
     private final String says;

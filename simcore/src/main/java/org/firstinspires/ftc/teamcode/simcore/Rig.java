@@ -11,21 +11,52 @@ public final class Rig {
     private final List<Mechanism> mechanisms;
 
     public enum DeviceKind {
-        MOTOR
+        MOTOR,
+        TOUCH_SENSOR
     }
 
     public record Device(DeviceName name, DeviceKind kind) {}
 
-    public sealed interface Mechanism permits ArmMechanism {
+    public record Motor(DeviceName name, RevMotor motor) {}
+
+    public sealed interface Mechanism permits ArmMechanism, LiftMechanism {
         MechanismName name();
 
-        List<Device> devices();
+        List<Motor> motors();
+
+        LimitSwitches switches();
+
+        default List<Device> devices() {
+            List<Device> devices = new ArrayList<>();
+            for (Motor motor : motors()) {
+                devices.add(new Device(motor.name(), DeviceKind.MOTOR));
+            }
+            for (LimitSwitches.Switch each : switches().each()) {
+                devices.add(new Device(each.name(), DeviceKind.TOUCH_SENSOR));
+            }
+            return devices;
+        }
     }
 
-    public record ArmMechanism(MechanismName name, Arm arm) implements Mechanism {
+    public record ArmMechanism(MechanismName name, Arm arm, LimitSwitches switches) implements Mechanism {
+        public ArmMechanism(MechanismName name, Arm arm) {
+            this(name, arm, LimitSwitches.none());
+        }
+
         @Override
-        public List<Device> devices() {
-            return List.of(new Device(arm.motorName(), DeviceKind.MOTOR));
+        public List<Motor> motors() {
+            return List.of(new Motor(arm.motorName(), arm.motor()));
+        }
+    }
+
+    public record LiftMechanism(MechanismName name, Lift lift, LimitSwitches switches) implements Mechanism {
+        public LiftMechanism(MechanismName name, Lift lift) {
+            this(name, lift, LimitSwitches.none());
+        }
+
+        @Override
+        public List<Motor> motors() {
+            return List.of(new Motor(lift.motorName(), lift.motor()));
         }
     }
 
@@ -84,8 +115,14 @@ public final class Rig {
                         MechanismName.of(free)
                                 .then(mechanismName -> DeviceName.of(free)
                                         .then(motorName -> Arm.of(
-                                                RevMotor.HD_HEX, new HashMap<>(), motorName, ArmDirection.RAISES))
+                                                RevMotor.HD_HEX, new HashMap<>(), motorName, RaiseDirection.RAISES))
                                         .map(arm -> new ArmMechanism(mechanismName, arm)));
+                    case LIFT ->
+                        MechanismName.of(free)
+                                .then(mechanismName -> DeviceName.of(free)
+                                        .then(motorName -> Lift.of(
+                                                RevMotor.HD_HEX, new HashMap<>(), motorName, RaiseDirection.RAISES))
+                                        .map(lift -> new LiftMechanism(mechanismName, lift)));
                 };
         return added.then(mechanism -> {
             List<Mechanism> more = new ArrayList<>(mechanisms);

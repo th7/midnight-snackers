@@ -12,42 +12,107 @@ public final class RigWorld {
 
     public record Asked(HubPort.Wrote wrote, ZeroPower zeroPower) {}
 
-    public record Reading(
+    public record ArmReading(
             MechanismName name,
             DeviceName motor,
             double degrees,
             double degreesPerSecond,
             double power,
             double amps,
-            ArmStop stop) {}
+            HardStop stop) {}
 
-    private record Turning(
-            Rig.ArmMechanism mechanism, Arm.State state, HubPort.State port, Power applied, double amps, ArmStop stop) {
+    public record LiftReading(
+            MechanismName name,
+            DeviceName motor,
+            double metres,
+            double metresPerSecond,
+            double power,
+            double amps,
+            HardStop stop) {}
+
+    public record SwitchReading(DeviceName name, MechanismName mechanism, HardStop at, boolean pressed) {}
+
+    public record Readings(List<ArmReading> arms, List<LiftReading> lifts, List<SwitchReading> switches) {
+        public Readings {
+            arms = List.copyOf(arms);
+            lifts = List.copyOf(lifts);
+            switches = List.copyOf(switches);
+        }
+    }
+
+    private sealed interface Body permits ArmBody, LiftBody {
+        Rig.Motor motor();
+
+        Count count();
+
+        Moved step(MotorDrive drive, Seconds dt);
+    }
+
+    private record Moved(Body body, double amps, HardStop stop) {}
+
+    private record ArmBody(Arm arm, Arm.State state) implements Body {
+        @Override
+        public Rig.Motor motor() {
+            return new Rig.Motor(arm.motorName(), arm.motor());
+        }
+
+        @Override
+        public Count count() {
+            return arm.count(state);
+        }
+
+        @Override
+        public Moved step(MotorDrive drive, Seconds dt) {
+            Arm.Stepped stepped = arm.step(state, drive, dt);
+            return new Moved(new ArmBody(arm, stepped.state()), stepped.amps(), stepped.stop());
+        }
+    }
+
+    private record LiftBody(Lift lift, Lift.State state) implements Body {
+        @Override
+        public Rig.Motor motor() {
+            return new Rig.Motor(lift.motorName(), lift.motor());
+        }
+
+        @Override
+        public Count count() {
+            return lift.count(state);
+        }
+
+        @Override
+        public Moved step(MotorDrive drive, Seconds dt) {
+            Lift.Stepped stepped = lift.step(state, drive, dt);
+            return new Moved(new LiftBody(lift, stepped.state()), stepped.amps(), stepped.stop());
+        }
+    }
+
+    private record Moving(
+            Rig.Mechanism mechanism, Body body, HubPort.State port, Power applied, double amps, HardStop stop) {
         private Sense operational() {
-            return HubPort.operational(mechanism.arm().motor().configuredAs().declared(), Sense.FORWARD);
+            return HubPort.operational(body.motor().motor().configuredAs().declared(), Sense.FORWARD);
         }
 
         private Count raw() {
-            Count counted = mechanism.arm().count(state);
+            Count counted = body.count();
             Sense operational = operational();
             return new Count(operational.of(counted.ticks()), operational.of(counted.ticksPerSecond()));
         }
 
         private Asked askedOf(Map<DeviceName, Asked> asked) {
-            Asked given = asked.get(mechanism.arm().motorName());
+            Asked given = asked.get(body.motor().name());
             if (given != null) {
                 return given;
             }
             return new Asked(
                     new HubPort.Wrote(
-                            mechanism.arm().motor().configuredAs(),
+                            body.motor().motor().configuredAs(),
                             Sense.FORWARD,
                             RunMode.RUN_WITHOUT_ENCODER,
                             new Written.Powered(0)),
                     ZeroPower.UNKNOWN);
         }
 
-        private Checked<Turning> step(Map<DeviceName, Asked> asked, Seconds dt) {
+        private Checked<Moving> step(Map<DeviceName, Asked> asked, Seconds dt) {
             Asked given = askedOf(asked);
             return HubPort.drive(given.wrote(), port, raw(), dt)
                     .fold(
@@ -55,92 +120,125 @@ public final class RigWorld {
                                 Power turning = Power.clamped(
                                         operational().of(driven.power().value()));
                                 MotorDrive drive = MotorDrive.of(turning, given.zeroPower(), BATTERY_VOLTS);
-                                Arm.Stepped stepped = mechanism.arm().step(state, drive, dt);
-                                return Checked.ok(new Turning(
-                                        mechanism,
-                                        stepped.state(),
-                                        driven.next(),
-                                        turning,
-                                        stepped.amps(),
-                                        stepped.stop()));
+                                Moved moved = body.step(drive, dt);
+                                return Checked.ok(new Moving(
+                                        mechanism, moved.body(), driven.next(), turning, moved.amps(), moved.stop()));
                             },
                             rule -> Checked.rejected(mechanism.name().name() + ": " + rule));
         }
-
-        private Reading reading() {
-            return new Reading(
-                    mechanism.name(),
-                    mechanism.arm().motorName(),
-                    state.degrees(),
-                    StrictMath.toDegrees(state.radiansPerSecond()),
-                    applied.value(),
-                    amps,
-                    stop);
-        }
     }
 
-    private final List<Turning> turning;
+    private final List<Moving> moving;
 
-    private RigWorld(List<Turning> turning) {
-        this.turning = turning;
+    private RigWorld(List<Moving> moving) {
+        this.moving = moving;
     }
 
     public static RigWorld of(Rig rig) {
-        List<Turning> turning = new ArrayList<>();
+        List<Moving> moving = new ArrayList<>();
         for (Rig.Mechanism mechanism : rig.mechanisms()) {
             if (mechanism instanceof Rig.ArmMechanism arm) {
                 Arm.State start = arm.arm().start();
-                turning.add(new Turning(
+                moving.add(new Moving(
                         arm,
-                        start,
+                        new ArmBody(arm.arm(), start),
                         HubPort.State.fresh(),
                         Power.none(),
                         0,
                         arm.arm().stopAt(start)));
+            } else if (mechanism instanceof Rig.LiftMechanism lift) {
+                Lift.State start = lift.lift().start();
+                moving.add(new Moving(
+                        lift,
+                        new LiftBody(lift.lift(), start),
+                        HubPort.State.fresh(),
+                        Power.none(),
+                        0,
+                        lift.lift().stopAt(start)));
             }
         }
-        return new RigWorld(List.copyOf(turning));
+        return new RigWorld(List.copyOf(moving));
     }
 
     public Checked<RigWorld> step(Map<DeviceName, Asked> asked, Seconds dt) {
-        int steps = (int) StrictMath.max(
-                1, StrictMath.min(MOST_PORT_STEPS, StrictMath.ceil(dt.value() / LONGEST_PORT_STEP_SECONDS)));
+        int steps = Axis.substeps(dt, LONGEST_PORT_STEP_SECONDS, MOST_PORT_STEPS);
         Seconds each = dt.dividedInto(steps);
-        Checked<List<Turning>> now = Checked.ok(turning);
+        Checked<List<Moving>> now = Checked.ok(moving);
         for (int step = 0; step < steps; step++) {
             now = now.then(before -> stepped(before, asked, each));
         }
         return now.map(RigWorld::new);
     }
 
-    private static Checked<List<Turning>> stepped(List<Turning> before, Map<DeviceName, Asked> asked, Seconds dt) {
-        Checked<List<Turning>> after = Checked.ok(List.of());
-        for (Turning one : before) {
+    private static Checked<List<Moving>> stepped(List<Moving> before, Map<DeviceName, Asked> asked, Seconds dt) {
+        Checked<List<Moving>> after = Checked.ok(List.of());
+        for (Moving one : before) {
             after = after.then(done -> one.step(asked, dt).map(next -> appended(done, next)));
         }
         return after;
     }
 
-    private static List<Turning> appended(List<Turning> before, Turning one) {
-        List<Turning> after = new ArrayList<>(before);
+    private static List<Moving> appended(List<Moving> before, Moving one) {
+        List<Moving> after = new ArrayList<>(before);
         after.add(one);
         return after;
     }
 
     public Map<DeviceName, Encoder> reports(Map<DeviceName, Asked> asked) {
         Map<DeviceName, Encoder> reports = new HashMap<>();
-        for (Turning one : turning) {
+        for (Moving one : moving) {
             reports.put(
-                    one.mechanism().arm().motorName(),
+                    one.body().motor().name(),
                     HubPort.reports(one.askedOf(asked).wrote(), one.port(), one.raw()));
         }
         return reports;
     }
 
-    public List<Reading> readings() {
-        List<Reading> readings = new ArrayList<>();
-        for (Turning one : turning) {
-            readings.add(one.reading());
+    public Readings readings() {
+        return new Readings(arms(), lifts(), switches());
+    }
+
+    public List<ArmReading> arms() {
+        List<ArmReading> readings = new ArrayList<>();
+        for (Moving one : moving) {
+            if (one.body() instanceof ArmBody arm) {
+                readings.add(new ArmReading(
+                        one.mechanism().name(),
+                        arm.arm().motorName(),
+                        arm.state().degrees(),
+                        StrictMath.toDegrees(arm.state().radiansPerSecond()),
+                        one.applied().value(),
+                        one.amps(),
+                        one.stop()));
+            }
+        }
+        return readings;
+    }
+
+    public List<LiftReading> lifts() {
+        List<LiftReading> readings = new ArrayList<>();
+        for (Moving one : moving) {
+            if (one.body() instanceof LiftBody lift) {
+                readings.add(new LiftReading(
+                        one.mechanism().name(),
+                        lift.lift().motorName(),
+                        lift.state().metres(),
+                        lift.state().metresPerSecond(),
+                        one.applied().value(),
+                        one.amps(),
+                        one.stop()));
+            }
+        }
+        return readings;
+    }
+
+    public List<SwitchReading> switches() {
+        List<SwitchReading> readings = new ArrayList<>();
+        for (Moving one : moving) {
+            for (LimitSwitches.Switch each : one.mechanism().switches().each()) {
+                readings.add(
+                        new SwitchReading(each.name(), one.mechanism().name(), each.at(), each.pressedAt(one.stop())));
+            }
         }
         return readings;
     }

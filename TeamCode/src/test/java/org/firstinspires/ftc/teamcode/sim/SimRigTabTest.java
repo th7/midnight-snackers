@@ -37,7 +37,11 @@ public class SimRigTabTest {
             + "\"start_deg\":-30}]}";
     static final String GEARED_0 = GEARED_40.replace("\"gear_ratio\":40", "\"gear_ratio\":0");
     static final String EMPTIED = "{\"mechanisms\":[]}";
-    static final String NEWER = "{\"format\": 2, \"mechanisms\": []}";
+    static final String LIFT_SWITCHED = "{\"mechanisms\":[{\"kind\":\"lift\",\"name\":\"lift\","
+            + "\"motor\":\"REV HD Hex (bare)\",\"motor_name\":\"lift\",\"direction\":\"raises\","
+            + "\"lower_switch\":\"liftDown\",\"gear_ratio\":20,\"spool_diameter_m\":0.04,\"mass_kg\":1,"
+            + "\"lower_stop_m\":0,\"upper_stop_m\":0.6,\"start_m\":0}]}";
+    static final String NEWER = "{\"format\": 3, \"mechanisms\": []}";
 
     @Rule
     public TemporaryFolder folder = new TemporaryFolder();
@@ -95,6 +99,9 @@ public class SimRigTabTest {
         answers.add("geared", answer(bench, "PUT", "/rigs/" + NAMED, GEARED_40));
         answers.add("refused", answer(bench, "PUT", "/rigs/" + NAMED, GEARED_0));
         answers.add("emptied", answer(bench, "PUT", "/rigs/" + NAMED, EMPTIED));
+        answers.add("lifted", answer(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=lift", ""));
+        answers.add("switched", answer(bench, "PUT", "/rigs/" + NAMED, LIFT_SWITCHED));
+        asked(bench, "PUT", "/rigs/" + NAMED, EMPTIED);
         answers.add("renamed", answer(bench, "POST", "/rigs/" + NAMED + "/rename?to=" + RENAMED, ""));
         answers.add("deleted", answer(bench, "DELETE", "/rigs/" + RENAMED, ""));
         Files.createDirectories(rigs);
@@ -117,6 +124,20 @@ public class SimRigTabTest {
         assertTrue(file, file.contains("\"motor_name\": \"arm\""));
         assertEquals(400, refused.status);
         assertTrue(refused.body, refused.body.contains("Gear ratio is from 1.0 to 1000.0 :1, not 0.0"));
+    }
+
+    @Test
+    public void aLiftWithALimitSwitchSavedFromTheTabIsWrittenNamingTheSwitch() throws IOException {
+        SimBench bench = aBench();
+
+        asked(bench, "POST", "/rigs?name=" + NAMED, "");
+        asked(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=lift", "");
+        TinyHttpServer.Response saved = asked(bench, "PUT", "/rigs/" + NAMED, LIFT_SWITCHED);
+
+        String file = new String(Files.readAllBytes(rigs.resolve(NAMED + ".json")), StandardCharsets.UTF_8);
+        assertEquals(200, saved.status);
+        assertTrue(file, file.contains("\"kind\": \"lift\""));
+        assertTrue(file, file.contains("\"lower_switch\": \"liftDown\""));
     }
 
     @Test
@@ -149,7 +170,7 @@ public class SimRigTabTest {
     public void theBrowserCheckSendsWhatItsAnswersWereMadeFrom() throws IOException {
         String check = new String(Files.readAllBytes(THE_CHECK), StandardCharsets.UTF_8);
 
-        for (String sent : List.of(MISNAMED, NAMED, RENAMED, GEARED_40, GEARED_0, EMPTIED)) {
+        for (String sent : List.of(MISNAMED, NAMED, RENAMED, GEARED_40, GEARED_0, EMPTIED, LIFT_SWITCHED)) {
             assertTrue(THE_CHECK + " expects the tab to send " + sent, check.contains("'" + sent + "'"));
         }
     }

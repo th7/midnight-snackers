@@ -2258,13 +2258,26 @@
     var runStage = document.getElementById('rig-stage');
     var catalogAsked = false;
 
+    var SWITCHES = [
+      { key: 'lower_switch', label: 'Lower limit switch', optional: true,
+        says: 'A REV Touch Sensor pressed while the mechanism is at its lower stop, by the name the code asks the hardware map for it. Leave it blank for none.' },
+      { key: 'upper_switch', label: 'Upper limit switch', optional: true,
+        says: 'A REV Touch Sensor pressed while the mechanism is at its upper stop, by the name the code asks the hardware map for it. Leave it blank for none.' }
+    ];
+
     var TEXTS = {
       arm: [
         { key: 'name', label: 'Name', says: 'What the rig calls this mechanism.' },
         { key: 'motor', label: 'Motor', says: 'The motor turning the arm, as its maker\'s sheet gives it.' },
         { key: 'motor_name', label: 'Configured as', says: 'The name the code asks the hardware map for the motor by.' },
         { key: 'direction', label: 'Positive power', says: 'Which way the arm turns on positive power with the motor\'s direction left forward.' }
-      ]
+      ].concat(SWITCHES),
+      lift: [
+        { key: 'name', label: 'Name', says: 'What the rig calls this mechanism.' },
+        { key: 'motor', label: 'Motor', says: 'The motor winding the spool, as its maker\'s sheet gives it.' },
+        { key: 'motor_name', label: 'Configured as', says: 'The name the code asks the hardware map for the motor by.' },
+        { key: 'direction', label: 'Positive power', says: 'Which way the carriage moves on positive power with the motor\'s direction left forward.' }
+      ].concat(SWITCHES)
     };
 
     var listing = null;
@@ -2363,7 +2376,10 @@
         if (index === without) { return; }
         var one = { kind: mechanism.kind };
         fields.forEach(function (field) {
-          if (field.index === index) { one[field.key] = valueOf(field); }
+          if (field.index !== index) { return; }
+          var value = valueOf(field);
+          if (field.optional && value.trim() === '') { return; }
+          one[field.key] = field.optional ? value.trim() : value;
         });
         mechanisms.push(one);
       });
@@ -2377,6 +2393,8 @@
         var mechanism = rig && rig.mechanisms ? rig.mechanisms[field.index] : null;
         if (mechanism && Object.prototype.hasOwnProperty.call(mechanism, field.key)) {
           field.saved = mechanism[field.key];
+        } else if (mechanism && field.optional) {
+          field.saved = '';
         }
         if (field.key === 'name' && field.summary) { field.summary.textContent = field.summaryOf(field.saved); }
       });
@@ -2468,11 +2486,13 @@
         input.autocomplete = 'off';
         input.spellcheck = false;
       }
+      var saved = Object.prototype.hasOwnProperty.call(mechanism, text.key) ? mechanism[text.key] : '';
       input.id = made.id;
-      input.value = mechanism[text.key];
+      input.value = saved;
+      if (text.optional) { input.placeholder = 'none'; }
       made.control.appendChild(input);
-      var one = field({ index: index, key: text.key, number: false, label: text.label, input: input,
-                        saved: mechanism[text.key] }, made.row, made.control);
+      var one = field({ index: index, key: text.key, number: false, optional: !!text.optional, label: text.label,
+                        input: input, saved: saved }, made.row, made.control);
       if (text.key === 'name') {
         one.summary = details.querySelector('summary .rig-mechanism-name');
         one.summaryOf = summaryOf;
@@ -2618,7 +2638,8 @@
     function addMechanism(kind) {
       var name = chosen;
       exchange('POST', at(name) + '/mechanisms?kind=' + encodeURIComponent(kind.kind)).then(function (answer) {
-        changed(answer, 'Added an ' + kind.label.toLowerCase() + ', saved into ' + name + '.json.');
+        var called = kind.label.toLowerCase();
+        changed(answer, 'Added ' + (/^[aeiou]/.test(called) ? 'an ' : 'a ') + called + ', saved into ' + name + '.json.');
       }).catch(lost);
     }
 

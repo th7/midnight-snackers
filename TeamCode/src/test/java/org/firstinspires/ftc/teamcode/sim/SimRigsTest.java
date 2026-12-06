@@ -180,14 +180,14 @@ public class SimRigsTest {
 
     @Test
     public void aFileTheCoreRefusesIsListedNamingTheFileAndTheRuleAndCannotBeRunOn() {
-        store.with(RIGS.resolve("newer.json"), "{\"format\": 2, \"mechanisms\": []}".getBytes(StandardCharsets.UTF_8));
+        store.with(RIGS.resolve("newer.json"), "{\"format\": 3, \"mechanisms\": []}".getBytes(StandardCharsets.UTF_8));
         store.with(RIGS.resolve("notes.txt"), "not a rig".getBytes(StandardCharsets.UTF_8));
 
         JsonObject rig = json(rigs.listing()).getAsJsonArray("rigs").get(0).getAsJsonObject();
 
         assertEquals(List.of("newer"), named(json(rigs.listing())));
         String said = RIGS.resolve("newer.json")
-                + ": this rig is in format 2, newer than the 1 this simulator reads: pull develop";
+                + ": this rig is in format 3, newer than the 2 this simulator reads: pull develop";
         assertEquals(said, rig.get("refused").getAsString());
         assertEquals(said, ((Checked.Rejected<Rig>) rigs.rig("newer")).rule());
     }
@@ -205,6 +205,61 @@ public class SimRigsTest {
         assertEquals(
                 RIGS.resolve("bare.json") + ": a rig is an object of its format and its mechanisms, not []",
                 ((Checked.Rejected<Rig>) rigs.rig("bare")).rule());
+    }
+
+    @Test
+    public void aLiftWithALimitSwitchAtItsLowerStopIsSavedInTheFormatThatHoldsLiftsAndSwitches() {
+        rigs.create("lift-test");
+        rigs.add("lift-test", "lift");
+        String withSwitch = "{\"mechanisms\":[{\"kind\":\"lift\",\"name\":\"lift\",\"motor\":\"REV HD Hex (bare)\","
+                + "\"motor_name\":\"lift\",\"direction\":\"raises\",\"lower_switch\":\"liftDown\",\"gear_ratio\":20,"
+                + "\"spool_diameter_m\":0.04,\"mass_kg\":1,\"lower_stop_m\":0,\"upper_stop_m\":0.6,\"start_m\":0}]}";
+
+        Response saved = rigs.save("lift-test", withSwitch);
+
+        assertEquals(200, saved.status);
+        assertEquals(
+                "{\n"
+                        + "  \"format\": 2,\n"
+                        + "  \"mechanisms\": [\n"
+                        + "    {\n"
+                        + "      \"kind\": \"lift\",\n"
+                        + "      \"name\": \"lift\",\n"
+                        + "      \"motor\": \"REV HD Hex (bare)\",\n"
+                        + "      \"motor_name\": \"lift\",\n"
+                        + "      \"direction\": \"raises\",\n"
+                        + "      \"lower_switch\": \"liftDown\",\n"
+                        + "      \"gear_ratio\": 20,\n"
+                        + "      \"spool_diameter_m\": 0.04,\n"
+                        + "      \"mass_kg\": 1,\n"
+                        + "      \"lower_stop_m\": 0,\n"
+                        + "      \"upper_stop_m\": 0.6,\n"
+                        + "      \"start_m\": 0\n"
+                        + "    }\n"
+                        + "  ]\n"
+                        + "}\n",
+                file("lift-test"));
+        Rig rig = Valid.value(rigs.rig("lift-test"));
+        assertEquals(
+                "liftDown",
+                ((Rig.LiftMechanism) rig.mechanisms().get(0))
+                        .switches()
+                        .lower()
+                        .map(name -> name.name())
+                        .orElse("(none)"));
+    }
+
+    @Test
+    public void theListingSaysTheLiftsValuesAndTheSwitchesAMechanismMayHave() {
+        JsonObject lift = json(rigs.listing()).getAsJsonArray("kinds").get(1).getAsJsonObject();
+
+        assertEquals("lift", lift.get("kind").getAsString());
+        assertEquals("Lift", lift.get("label").getAsString());
+        JsonObject spool = lift.getAsJsonArray("values").get(1).getAsJsonObject();
+        assertEquals("spool_diameter_m", spool.get("name").getAsString());
+        assertEquals("m", spool.get("unit").getAsString());
+        assertEquals("lower_switch", lift.getAsJsonArray("switches").get(0).getAsString());
+        assertEquals("upper_switch", lift.getAsJsonArray("switches").get(1).getAsString());
     }
 
     @Test

@@ -60,7 +60,7 @@ public final class SimRecording implements SimReplayPage.Source {
     public sealed interface Where {
         record OnTheField() implements Where {}
 
-        record OnARig(List<RigWorld.Reading> arms, List<String> idled) implements Where {}
+        record OnARig(RigWorld.Readings readings, List<String> idled) implements Where {}
     }
 
     public static final class Tick {
@@ -156,8 +156,8 @@ public final class SimRecording implements SimReplayPage.Source {
                 return this;
             }
 
-            public Builder onARig(List<RigWorld.Reading> arms, List<String> idled) {
-                this.where = new Where.OnARig(List.copyOf(arms), List.copyOf(idled));
+            public Builder onARig(RigWorld.Readings readings, List<String> idled) {
+                this.where = new Where.OnARig(readings, List.copyOf(idled));
                 return this;
             }
 

@@ -25,10 +25,12 @@ import java.util.function.Consumer;
 import org.firstinspires.ftc.teamcode.fakes.FakeDashboard;
 import org.firstinspires.ftc.teamcode.fakes.FakeDcMotorEx;
 import org.firstinspires.ftc.teamcode.fakes.FakeImu;
+import org.firstinspires.ftc.teamcode.fakes.FakeTouchSensor;
 import org.firstinspires.ftc.teamcode.fakes.FakeVoltageSensor;
 import org.firstinspires.ftc.teamcode.simcore.DeviceName;
 import org.firstinspires.ftc.teamcode.simcore.Encoder;
 import org.firstinspires.ftc.teamcode.simcore.HubPort;
+import org.firstinspires.ftc.teamcode.simcore.LimitSwitches;
 import org.firstinspires.ftc.teamcode.simcore.MotorType;
 import org.firstinspires.ftc.teamcode.simcore.Rig;
 import org.firstinspires.ftc.teamcode.simcore.RigWorld;
@@ -44,6 +46,7 @@ public final class SimRig implements SimWorld {
     private final IdlingHardwareMap hardwareMap = new IdlingHardwareMap();
     private final Map<DeviceName, FakeDcMotorEx> motors = new LinkedHashMap<>();
     private final Map<DeviceName, MotorType> types = new HashMap<>();
+    private final Map<DeviceName, FakeTouchSensor> switches = new HashMap<>();
     private final FakeVoltageSensor battery = new FakeVoltageSensor(RigWorld.BATTERY_VOLTS);
     private final FakeDashboard dashboard = new FakeDashboard();
     private final List<String> idledSinceTheLastTick = new ArrayList<>();
@@ -56,16 +59,21 @@ public final class SimRig implements SimWorld {
         this.placed = placed;
         this.world = RigWorld.of(placed.rig());
         for (Rig.Mechanism mechanism : placed.rig().mechanisms()) {
-            if (mechanism instanceof Rig.ArmMechanism arm) {
+            for (Rig.Motor turning : mechanism.motors()) {
                 FakeDcMotorEx motor =
-                        new FakeDcMotorEx(SimDevices.sdkType(arm.arm().motor().configuredAs()));
-                motors.put(arm.arm().motorName(), motor);
-                types.put(arm.arm().motorName(), arm.arm().motor().configuredAs());
-                hardwareMap.dcMotor.put(arm.arm().motorName().name(), motor);
+                        new FakeDcMotorEx(SimDevices.sdkType(turning.motor().configuredAs()));
+                motors.put(turning.name(), motor);
+                types.put(turning.name(), turning.motor().configuredAs());
+                hardwareMap.dcMotor.put(turning.name().name(), motor);
+            }
+            for (LimitSwitches.Switch each : mechanism.switches().each()) {
+                FakeTouchSensor sensor = new FakeTouchSensor();
+                switches.put(each.name(), sensor);
+                hardwareMap.touchSensor.put(each.name().name(), sensor);
             }
         }
         hardwareMap.voltageSensor.put(BATTERY, battery);
-        readTheEncoders();
+        readTheSensors();
     }
 
     @Override
@@ -97,7 +105,7 @@ public final class SimRig implements SimWorld {
         world = world.step(asked(), Valid.value(Seconds.of(dtSeconds))).fold(next -> next, rule -> {
             throw new IllegalStateException(rule);
         });
-        readTheEncoders();
+        readTheSensors();
     }
 
     @Override
@@ -137,7 +145,13 @@ public final class SimRig implements SimWorld {
         return asked;
     }
 
-    private void readTheEncoders() {
+    private void readTheSensors() {
+        for (RigWorld.SwitchReading reading : world.switches()) {
+            FakeTouchSensor sensor = switches.get(reading.name());
+            if (sensor != null) {
+                sensor.pressed = reading.pressed();
+            }
+        }
         Map<DeviceName, Encoder> reports = world.reports(asked());
         for (Map.Entry<DeviceName, FakeDcMotorEx> named : motors.entrySet()) {
             Encoder reported = reports.get(named.getKey());

@@ -2192,7 +2192,7 @@ name the motor is configured under, and which way positive power turns it with
 the motor's direction left forward. Angles are from the horizontal, positive up.
 It stops dead at a stop and holds there, its current climbing to stall while it is
 driven into it, and its motor's encoder counts the motor shaft as the SDK type of
-that motor counts it. Classes: `Arm`, `ArmValue`, `ArmStop`, `ArmDirection`,
+that motor counts it. Classes: `Arm`, `ArmValue`, `HardStop`, `RaiseDirection`,
 `RevMotor`.
 
 **Rig file** — A rig kept in the checkout as `TeamCode/rigs/<name>.json`, to

@@ -21,9 +21,9 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.firstinspires.ftc.teamcode.sim.SimDriverStation.State;
-import org.firstinspires.ftc.teamcode.simcore.ArmStop;
 import org.firstinspires.ftc.teamcode.simcore.DeviceName;
 import org.firstinspires.ftc.teamcode.simcore.Field;
+import org.firstinspires.ftc.teamcode.simcore.HardStop;
 import org.firstinspires.ftc.teamcode.simcore.MechanismName;
 import org.firstinspires.ftc.teamcode.simcore.RigName;
 import org.firstinspires.ftc.teamcode.simcore.RigWorld;
@@ -89,14 +89,17 @@ public class SimReplayPageTest {
         if (ticked) {
             recording.add(SimRecording.Tick.at(0.02, new Pose2d(0, 0, 0), "", new double[0], List.of())
                     .onARig(
-                            List.of(new RigWorld.Reading(
-                                    Valid.value(MechanismName.of("arm")),
-                                    Valid.value(DeviceName.of("arm")),
-                                    -29.5,
-                                    25,
-                                    0.5,
-                                    3.9,
-                                    ArmStop.NONE)),
+                            new RigWorld.Readings(
+                                    List.of(new RigWorld.ArmReading(
+                                            Valid.value(MechanismName.of("arm")),
+                                            Valid.value(DeviceName.of("arm")),
+                                            -29.5,
+                                            25,
+                                            0.5,
+                                            3.9,
+                                            HardStop.NONE)),
+                                    List.of(),
+                                    List.of()),
                             List.of("DcMotorEx leftFront"))
                     .tick());
             recording.finish("done");

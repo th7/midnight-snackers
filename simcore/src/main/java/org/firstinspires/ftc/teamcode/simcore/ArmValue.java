@@ -3,7 +3,7 @@ package org.firstinspires.ftc.teamcode.simcore;
 import java.util.ArrayList;
 import java.util.List;
 
-public enum ArmValue {
+public enum ArmValue implements MechanismValue {
     GEAR_RATIO("gear_ratio", "Gear ratio", ":1", "How many turns of the motor turn the arm once.", 60, 1, 1000),
     MASS("mass_kg", "Arm mass", "kg", "The mass of the arm and whatever it carries.", 0.5, 0.01, 20),
     PIVOT_TO_MASS(
@@ -68,37 +68,37 @@ public enum ArmValue {
         return Checked.rejected("an arm's value is " + String.join(", ", names) + ", not '" + asked + "'");
     }
 
-    public Checked<Double> admits(double value) {
-        if (!(value >= least && value <= most)) {
-            return Checked.rejected(label + " is from " + least + " to " + most + " " + unit + ", not " + value);
-        }
-        return Checked.ok(value + 0.0);
-    }
-
+    @Override
     public String asked() {
         return asked;
     }
 
+    @Override
     public String label() {
         return label;
     }
 
+    @Override
     public String unit() {
         return unit;
     }
 
+    @Override
     public String says() {
         return says;
     }
 
+    @Override
     public double byDefault() {
         return byDefault;
     }
 
+    @Override
     public double least() {
         return least;
     }
 
+    @Override
     public double most() {
         return most;
     }
