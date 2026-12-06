@@ -41,6 +41,8 @@ public final class SimReplayPage {
 
     private static final String TEMPLATE = "replay.html";
 
+    private static final String RIG_TEMPLATE = "rig-run.html";
+
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
 
     private SimReplayPage() {}
@@ -61,6 +63,9 @@ public final class SimReplayPage {
         root.add("match", run.match());
         root.addProperty("madeOn", run.madeOn());
         root.add("ticks", GSON.fromJson(run.ticksJson(0), JsonArray.class));
+        if (run.rig().isPresent()) {
+            return onARig(run.name(), root, run.rig().get());
+        }
         return fill(run.name(), root, Optional.empty());
     }
 
@@ -71,6 +76,9 @@ public final class SimReplayPage {
         root.add("match", run.match());
         root.addProperty("madeOn", run.madeOn());
         root.add("ticks", new JsonArray());
+        if (run.rig().isPresent()) {
+            return onARig(run.name(), root, run.rig().get());
+        }
         return fill(run.name(), root, Optional.of(assetsUnder));
     }
 
@@ -92,7 +100,7 @@ public final class SimReplayPage {
     }
 
     private static String fill(String title, JsonObject root, Optional<String> assetsUnder) {
-        return template()
+        return template(TEMPLATE)
                 .replace(
                         "__IMPORTMAP__",
                         assetsUnder.map(SimReplayPage::importMap).orElse(""))
@@ -103,6 +111,14 @@ public final class SimReplayPage {
                 .replace("__WALL_IN__", String.valueOf(SimPlacement.WALL_HEIGHT_IN))
                 .replace("__FIELD__", GSON.toJson(SimPlacement.FIELD_JSON))
                 .replace("__DATA__", GSON.toJson(root));
+    }
+
+    private static String onARig(String title, JsonObject root, SimDriverStation.Placement.OnARig placed) {
+        JsonObject rig = new JsonObject();
+        rig.addProperty("name", placed.name().name());
+        rig.add("file", SimRigs.fileJson(placed.rig()));
+        root.add("rig", rig);
+        return template(RIG_TEMPLATE).replace("__TITLE__", title).replace("__DATA__", GSON.toJson(root));
     }
 
     private static String importMap(String assetsUnder) {
@@ -123,11 +139,11 @@ public final class SimReplayPage {
         return text.toString();
     }
 
-    private static String template() {
-        try (InputStream in = SimReplayPage.class.getResourceAsStream(TEMPLATE)) {
+    private static String template(String name) {
+        try (InputStream in = SimReplayPage.class.getResourceAsStream(name)) {
             if (in == null) {
                 throw new IllegalStateException(
-                        "missing resource " + TEMPLATE + " next to " + SimReplayPage.class.getName());
+                        "missing resource " + name + " next to " + SimReplayPage.class.getName());
             }
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {

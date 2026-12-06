@@ -101,10 +101,22 @@ public final class TestTeleOps {
             wheel = hardware().motor("leftFront");
         }
 
+        protected double power() {
+            return 0.5;
+        }
+
         @Override
         protected void onLoop() {
-            arm.setPower(0.5);
+            arm.setPower(power());
             wheel.setPower(1);
+        }
+    }
+
+    @TeleOp(name = "Arm let go", group = "Test")
+    public static class ArmLetGoTeleOp extends ArmHalfUpTeleOp {
+        @Override
+        protected double power() {
+            return 0;
         }
     }
 }

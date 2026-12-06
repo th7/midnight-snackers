@@ -215,6 +215,11 @@
   #rig .setting.text .control .reset { grid-column: 2; }
   #rig .setting.text .control input, #rig .setting.text .control select { width: 100%; }
   #rig .rig-add { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 14px; border-top: 1px solid var(--line); }
+  #rig .rig-run { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 12px 14px; border-top: 1px solid var(--line); }
+  #rig .rig-run label { font-weight: 600; }
+  #rig .rig-run select { max-width: 18em; }
+  #rig .rig-run .launch-message, #rig .rig-run .note { flex-basis: 100%; margin: 0; }
+  #rig .rig-stage { height: 820px; border-top: 1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -286,6 +291,14 @@
     <p id="rig-refused" class="robot-notices" role="alert" hidden></p>
     <div id="rig-mechanisms"></div>
     <div id="rig-add" class="rig-add" hidden></div>
+    <div id="rig-run" class="rig-run" hidden>
+      <label for="rig-opmode">Run on this rig</label>
+      <select id="rig-opmode"></select>
+      <button id="rig-run-go" type="button">Run</button>
+      <p id="rig-run-message" class="launch-message" role="status"></p>
+      <p class="note">The op mode runs on the rig as saved when you press Run, with no noise, a steady 12 V and a 20 ms loop, until it ends or you press Stop. A device the code asks for that the rig lacks takes what is written to it and reads zero, and the run lists it.</p>
+    </div>
+    <iframe id="rig-stage" class="rig-stage" title="The run on the rig" hidden></iframe>
     <div id="rig-empty" class="stage-empty">Create a rig, or pick one, to set out its mechanisms.</div>
   </section>
 </main>
@@ -2238,6 +2251,12 @@
     var mechanismsHost = document.getElementById('rig-mechanisms');
     var addHost = document.getElementById('rig-add');
     var empty = document.getElementById('rig-empty');
+    var runHost = document.getElementById('rig-run');
+    var opModePick = document.getElementById('rig-opmode');
+    var runGo = document.getElementById('rig-run-go');
+    var runMessage = document.getElementById('rig-run-message');
+    var runStage = document.getElementById('rig-stage');
+    var catalogAsked = false;
 
     var TEXTS = {
       arm: [
@@ -2560,6 +2579,7 @@
       bar.hidden = !rig;
       empty.hidden = !!rig;
       addHost.hidden = !rig || !!rig.refused;
+      runHost.hidden = !rig || !!rig.refused;
       refusedHost.hidden = !rig || !rig.refused;
       if (!rig) { return; }
       title.textContent = rig.name;
@@ -2655,7 +2675,50 @@
       }).catch(lost);
     });
 
+    function sayRun(text, bad) {
+      runMessage.textContent = text;
+      if (bad) { runMessage.classList.add('bad'); } else { runMessage.classList.remove('bad'); }
+    }
+
+    function loadCatalog() {
+      if (catalogAsked) { return; }
+      catalogAsked = true;
+      runGo.disabled = true;
+      exchange('GET', '/sim/catalog').then(function (answer) {
+        if (answer.reloading) { return; }
+        if (answer.rule !== undefined) { catalogAsked = false; sayRun('No op mode to run: ' + answer.rule, true); return; }
+        clear(opModePick);
+        (answer.listing || []).forEach(function (entry) {
+          var one = el('option', '', entry.name + (entry.kind === 'teleop' ? ' (TeleOp)' : ' (Auto)'));
+          one.value = entry.name;
+          opModePick.appendChild(one);
+        });
+        runGo.disabled = opModePick.options.length === 0;
+        if (opModePick.options.length === 0) { sayRun('The sources have no op mode to run.', true); }
+      }).catch(function (e) { catalogAsked = false; lost(e); });
+    }
+
+    runGo.addEventListener('click', function () {
+      var name = chosen;
+      var opMode = opModePick.value;
+      if (!name || !opMode) { return; }
+      runGo.disabled = true;
+      sayRun('Starting ' + opMode + ' on ' + name + '…', false);
+      exchange('POST', '/sim/run?opmode=' + encodeURIComponent(opMode) + '&rig=' + encodeURIComponent(name) + '&begin=ready')
+        .then(function (answer) {
+          if (answer.reloading) { return; }
+          if (answer.rule !== undefined) { sayRun('Could not run: ' + answer.rule, true); return; }
+          var id = answer.listing.id;
+          sayRun('Run ' + id + ': ' + opMode + ' on ' + name + '. It is also listed on the Simulate tab.', false);
+          runStage.hidden = false;
+          runStage.src = '/sim/runs/' + id + '/';
+        })
+        .catch(lost)
+        .then(function () { runGo.disabled = opModePick.options.length === 0; });
+    });
+
     function load() {
+      loadCatalog();
       if (asked) { return; }
       asked = true;
       exchange('GET', '/sim/rigs').then(function (answer) {

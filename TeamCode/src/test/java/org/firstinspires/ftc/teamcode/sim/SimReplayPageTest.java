@@ -21,7 +21,12 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.firstinspires.ftc.teamcode.sim.SimDriverStation.State;
+import org.firstinspires.ftc.teamcode.simcore.ArmStop;
+import org.firstinspires.ftc.teamcode.simcore.DeviceName;
 import org.firstinspires.ftc.teamcode.simcore.Field;
+import org.firstinspires.ftc.teamcode.simcore.MechanismName;
+import org.firstinspires.ftc.teamcode.simcore.RigName;
+import org.firstinspires.ftc.teamcode.simcore.RigWorld;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -74,6 +79,56 @@ public class SimReplayPageTest {
         assertFalse("loads nothing from the network", html.matches("(?s).*(src|href)=\"http.*"));
         assertTrue("and is told of no assets, so it draws the flat field", html.contains("const ASSETS = null"));
         assertFalse("a page that fetches nothing resolves no modules", html.contains("importmap"));
+    }
+
+    private static SimRecording onArmTest(boolean ticked) {
+        SimRecording recording = new SimRecording("Arm half up", SimCatalog.TELEOP);
+        recording.onARig(new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of("arm-test")), SimRigTest.rigStartingAt(-30)));
+        recording.madeOn("rig arm-test");
+        if (ticked) {
+            recording.add(SimRecording.Tick.at(0.02, new Pose2d(0, 0, 0), "", new double[0], List.of())
+                    .onARig(
+                            List.of(new RigWorld.Reading(
+                                    Valid.value(MechanismName.of("arm")),
+                                    Valid.value(DeviceName.of("arm")),
+                                    -29.5,
+                                    25,
+                                    0.5,
+                                    3.9,
+                                    ArmStop.NONE)),
+                            List.of("DcMotorEx leftFront"))
+                    .tick());
+            recording.finish("done");
+        }
+        return recording;
+    }
+
+    @Test
+    public void aRunOnARigIsWrittenAsTheRigsPageCarryingTheRigAsSavedAndEachArmAsItTurned() {
+        String html = SimReplayPage.written(onArmTest(true));
+
+        assertTrue(html, html.contains("<title>Arm half up"));
+        assertTrue("draws the rig from the side", html.contains("id=\"rig-tile\""));
+        assertFalse("draws no field", html.contains("fieldscene.js") || html.contains("Flower Assembly"));
+        assertTrue(html, html.contains("\"rig\":{\"name\":\"arm-test\",\"file\":{\"format\":1,"));
+        assertTrue(html, html.contains("\"degPerS\":25"));
+        assertTrue(html, html.contains("DcMotorEx leftFront"));
+        assertTrue(html, html.contains("\"madeOn\":\"rig arm-test\""));
+        assertFalse("no placeholder is left behind", html.matches("(?s).*__[A-Z_]+__.*"));
+        assertFalse("loads nothing from the network", html.matches("(?s).*(src|href)=\"http.*"));
+        assertFalse("resolves no modules", html.contains("importmap"));
+    }
+
+    @Test
+    public void aLiveRunOnARigIsServedAsTheRigsPageWithNoTicksYet() {
+        String html = SimReplayPage.live(onArmTest(false), ASSETS, false);
+
+        assertTrue("draws the rig from the side", html.contains("id=\"rig-tile\""));
+        assertTrue(html, html.contains("\"live\":true"));
+        assertTrue(html, html.contains("\"ticks\":[]"));
+        assertTrue(html, html.contains("\"rig\":{\"name\":\"arm-test\""));
+        assertFalse("resolves no modules", html.contains("importmap"));
     }
 
     @Test

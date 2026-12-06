@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__ on a rig</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f3ee; --panel: #ffffff; --ink: #1f1d19; --muted: #6e6a61; --line: #d9d6cc; --grid: #ebe9e2;
+    --arm: #d84a05; --pivot: #1f1d19; --travel: rgba(47, 91, 215, 0.08); --stopline: #8f8b80;
+    --accent: #2f5bd7; --focus: #2f5bd7; --stop: #c62828; --atstop: #b26a00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #17181b; --panel: #202226; --ink: #ebe9e3; --muted: #9c988f; --line: #35373d; --grid: #2a2c31;
+      --arm: #ff7a3d; --pivot: #ebe9e3; --travel: rgba(126, 162, 255, 0.12); --stopline: #8a877f;
+      --accent: #7ea2ff; --focus: #7ea2ff; --stop: #ff8a80; --atstop: #ffc266;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #17181b; --panel: #202226; --ink: #ebe9e3; --muted: #9c988f; --line: #35373d; --grid: #2a2c31;
+    --arm: #ff7a3d; --pivot: #ebe9e3; --travel: rgba(126, 162, 255, 0.12); --stopline: #8a877f;
+    --accent: #7ea2ff; --focus: #7ea2ff; --stop: #ff8a80; --atstop: #ffc266;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  main { display: grid; grid-template-columns: minmax(280px, 420px) minmax(280px, 1fr); gap: 20px; padding: 20px; max-width: 1180px; margin: 0 auto; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; padding: 16px; } }
+  header { grid-column: 1 / -1; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 2px; letter-spacing: -0.01em; }
+  h2 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  section, aside { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; min-width: 0; }
+  aside { display: grid; gap: 14px; align-content: start; }
+  #rig-tile { display: grid; gap: 12px; }
+  .tile svg { width: 100%; height: auto; display: block; }
+  .tile .travel { fill: var(--travel); stroke: none; }
+  .tile .stopline { stroke: var(--stopline); stroke-width: 1.5; stroke-dasharray: 4 3; }
+  .tile .floor { stroke: var(--line); stroke-width: 1; }
+  .tile .arm { stroke: var(--arm); stroke-width: 7; stroke-linecap: round; }
+  .tile .mass { fill: var(--arm); }
+  .tile .pivot { fill: var(--panel); stroke: var(--pivot); stroke-width: 2; }
+  .tile .label { fill: var(--muted); font-size: 11px; }
+  .tile.at-stop .arm { stroke: var(--atstop); }
+  .controls { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  button, select { font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
+  button:hover, select:hover { border-color: var(--ink); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  #stop { color: var(--stop); border-color: var(--stop); font-weight: 600; }
+  input[type=range] { flex: 1; min-width: 140px; accent-color: var(--accent); }
+  .time { min-width: 7ch; text-align: right; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; }
+  #idle-list { margin: 0; padding-left: 18px; }
+  #idle-none { color: var(--muted); margin: 0; }
+  #outcome.failed { color: var(--stop); }
+  .plots { display: grid; gap: 10px; }
+  .plot h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 2px; display: flex; justify-content: space-between; gap: 8px; }
+  .plot svg { width: 100%; height: 84px; display: block; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+  .plot .grid { stroke: var(--grid); stroke-width: 1; }
+  .plot .zero { stroke: var(--line); stroke-width: 1; }
+  .plot .trace { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
+  .plot .cursor { stroke: var(--arm); stroke-width: 1; }
+  .plot .axis { fill: var(--muted); font-size: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title"></h1>
+    <p class="sub" id="where"></p>
+    <p class="sub" id="outcome" role="status" aria-live="polite"></p>
+  </header>
+  <section aria-labelledby="tile-heading">
+    <h2 id="tile-heading">The rig from the side</h2>
+    <div id="rig-tile"></div>
+    <div class="controls">
+      <button type="button" id="play">Play</button>
+      <button type="button" id="follow" hidden>Follow</button>
+      <button type="button" id="stop" hidden>Stop</button>
+      <label for="scrub" class="sub">Time</label>
+      <input type="range" id="scrub" min="0" max="0" value="0" step="1">
+      <span class="time mono" id="time">0.00 s</span>
+    </div>
+  </section>
+  <aside>
+    <div>
+      <label for="arm-pick" class="sub" id="arm-pick-label" hidden>Arm</label>
+      <select id="arm-pick" hidden></select>
+      <dl id="readout">
+        <dt>Step</dt><dd id="read-step" class="mono"></dd>
+        <dt>Angle</dt><dd id="read-deg" class="mono"></dd>
+        <dt>Angular velocity</dt><dd id="read-degPerS" class="mono"></dd>
+        <dt>Power</dt><dd id="read-power" class="mono"></dd>
+        <dt>Current</dt><dd id="read-amps" class="mono"></dd>
+        <dt>At a stop</dt><dd id="read-stop"></dd>
+      </dl>
+    </div>
+    <div>
+      <h2>Idle devices</h2>
+      <p id="idle-none">None: the code asked for nothing the rig lacks.</p>
+      <ul id="idle-list"></ul>
+    </div>
+    <div class="plots" id="plots"></div>
+  </aside>
+</main>
+<script id="recording" type="application/json">__DATA__</script>
+<script>
+(() => {
+  const rec = JSON.parse(document.getElementById('recording').textContent);
+  const ticks = rec.ticks;
+  const mechanisms = (rec.rig && rec.rig.file && rec.rig.file.mechanisms) || [];
+  const arms = mechanisms.filter((m) => m.kind === 'arm');
+  const PLOTS = [
+    { key: 'deg', label: 'Angle', unit: '°' },
+    { key: 'degPerS', label: 'Angular velocity', unit: '°/s' },
+    { key: 'power', label: 'Power', unit: '' },
+    { key: 'amps', label: 'Current', unit: 'A' },
+    { key: 'stop', label: 'At a stop', unit: '' }
+  ];
+  const STOP_LEVEL = { lower: -1, none: 0, upper: 1 };
+  const SVG = 'http://www.w3.org/2000/svg';
+
+  const el = (id) => document.getElementById(id);
+  const scrub = el('scrub');
+  const play = el('play');
+  const follow = el('follow');
+  const stop = el('stop');
+  const pick = el('arm-pick');
+  let index = 0;
+  let following = true;
+  let playing = null;
+  let chosen = 0;
+
+  function svgOf(name, attrs, parent) {
+    const node = document.createElementNS(SVG, name);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+
+  function armAt(i, armIndex) {
+    const tick = ticks[i];
+    return tick && tick.rig && tick.rig.arms ? tick.rig.arms[armIndex] : undefined;
+  }
+
+  function fixed(value, digits) {
+    return value === undefined || value === null ? '—' : Number(value).toFixed(digits);
+  }
+
+  el('title').textContent = rec.name;
+  el('where').textContent = 'On rig ' + (rec.rig ? rec.rig.name : '?') + ' · ' + (rec.kind === 'teleop' ? 'TeleOp' : 'Autonomous')
+    + ' · no noise, a steady 12 V and a 20 ms loop';
+  document.title = rec.name + ' on rig ' + (rec.rig ? rec.rig.name : '');
+
+  if (arms.length > 1) {
+    pick.hidden = false;
+    el('arm-pick-label').hidden = false;
+    arms.forEach((arm, i) => {
+      const option = document.createElement('option');
+      option.value = String(i);
+      option.textContent = arm.name;
+      pick.appendChild(option);
+    });
+    pick.addEventListener('change', () => { chosen = parseInt(pick.value, 10); render(); });
+  }
+
+  const tiles = arms.map((arm) => {
+    const figure = document.createElement('figure');
+    figure.className = 'tile';
+    figure.style.margin = '0';
+    figure.dataset.arm = arm.name;
+    const svg = svgOf('svg', { viewBox: '-110 -110 220 150', role: 'img', 'aria-label': 'arm ' + arm.name + ' seen from the side' }, figure);
+    const R = 90;
+    const at = (deg, r) => [r * Math.cos(deg * Math.PI / 180), -r * Math.sin(deg * Math.PI / 180)];
+    const low = arm.lower_stop_deg, high = arm.upper_stop_deg;
+    const [lx, ly] = at(low, R), [hx, hy] = at(high, R);
+    const large = high - low > 180 ? 1 : 0;
+    svgOf('path', { class: 'travel', d: `M0 0 L${lx} ${ly} A${R} ${R} 0 ${large} 0 ${hx} ${hy} Z` }, svg);
+    svgOf('line', { class: 'floor', x1: -105, y1: 0, x2: 105, y2: 0 }, svg);
+    svgOf('line', { class: 'stopline', x1: 0, y1: 0, x2: lx, y2: ly }, svg);
+    svgOf('line', { class: 'stopline', x1: 0, y1: 0, x2: hx, y2: hy }, svg);
+    const lowLabel = svgOf('text', { class: 'label', x: at(low, R + 8)[0], y: at(low, R + 8)[1] + 4, 'text-anchor': 'middle' }, svg);
+    lowLabel.textContent = low + '°';
+    const highLabel = svgOf('text', { class: 'label', x: at(high, R + 8)[0], y: at(high, R + 8)[1] + 4, 'text-anchor': 'middle' }, svg);
+    highLabel.textContent = high + '°';
+    const line = svgOf('line', { class: 'arm', x1: 0, y1: 0, x2: R * 0.85, y2: 0 }, svg);
+    const mass = svgOf('circle', { class: 'mass', r: 6, cx: R * 0.6, cy: 0 }, svg);
+    svgOf('circle', { class: 'pivot', r: 5, cx: 0, cy: 0 }, svg);
+    const caption = document.createElement('figcaption');
+    caption.className = 'sub mono';
+    figure.appendChild(caption);
+    el('rig-tile').appendChild(figure);
+    return { figure, line, mass, caption, arm, at, R };
+  });
+  if (!arms.length) {
+    const none = document.createElement('p');
+    none.className = 'sub';
+    none.textContent = 'This rig has no arm to draw.';
+    el('rig-tile').appendChild(none);
+  }
+
+  const plots = PLOTS.map((plot) => {
+    const box = document.createElement('div');
+    box.className = 'plot';
+    box.dataset.plot = plot.key;
+    const heading = document.createElement('h3');
+    const name = document.createElement('span');
+    name.textContent = plot.label + (plot.unit ? ' (' + plot.unit + ')' : '');
+    const range = document.createElement('span');
+    range.className = 'mono';
+    heading.append(name, range);
+    const svg = svgOf('svg', { role: 'img', 'aria-label': plot.label + ' over time', preserveAspectRatio: 'none' });
+    box.append(heading, svg);
+    el('plots').appendChild(box);
+    return { ...plot, svg, range };
+  });
+
+  function valueOf(reading, key) {
+    if (!reading) return null;
+    return key === 'stop' ? STOP_LEVEL[reading.stop] : reading[key];
+  }
+
+  function drawPlot(plot) {
+    const svg = plot.svg;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    const width = Math.max(120, svg.clientWidth || 300);
+    const height = Math.max(40, svg.clientHeight || 84);
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    const values = [];
+    for (let i = 0; i < ticks.length; i++) values.push(valueOf(armAt(i, chosen), plot.key));
+    const present = values.filter((v) => v !== null && v !== undefined);
+    let low = present.length ? Math.min(...present) : 0;
+    let high = present.length ? Math.max(...present) : 1;
+    if (plot.key === 'stop') { low = -1; high = 1; }
+    if (plot.key === 'power') { low = Math.min(low, -1); high = Math.max(high, 1); }
+    if (low > 0) low = 0;
+    if (high < 0) high = 0;
+    if (high - low < 1e-9) { high = low + 1; }
+    const pad = 4;
+    const lastT = ticks.length ? ticks[ticks.length - 1].t : 1;
+    const firstT = ticks.length ? ticks[0].t : 0;
+    const span = Math.max(lastT - firstT, 1e-9);
+    const x = (t) => pad + (t - firstT) / span * (width - 2 * pad);
+    const y = (v) => height - pad - (v - low) / (high - low) * (height - 2 * pad);
+    svgOf('line', { class: 'zero', x1: 0, x2: width, y1: y(0), y2: y(0) }, svg);
+    const points = [];
+    for (let i = 0; i < ticks.length; i++) {
+      const v = values[i];
+      if (v === null || v === undefined) continue;
+      if (plot.key === 'stop' && points.length) points.push(x(ticks[i].t).toFixed(1) + ',' + points[points.length - 1].split(',')[1]);
+      points.push(x(ticks[i].t).toFixed(1) + ',' + y(v).toFixed(1));
+    }
+    if (points.length) svgOf('polyline', { class: 'trace', points: points.join(' ') }, svg);
+    if (ticks.length) {
+      const cx = x(ticks[index].t);
+      svgOf('line', { class: 'cursor', x1: cx, x2: cx, y1: 0, y2: height }, svg);
+    }
+    plot.range.textContent = plot.key === 'stop' ? 'lower · none · upper' : fixed(low, 1) + ' to ' + fixed(high, 1);
+  }
+
+  function idledUpTo(i) {
+    const seen = [];
+    for (let k = 0; k <= i && k < ticks.length; k++) {
+      const idled = ticks[k].rig && ticks[k].rig.idled;
+      if (idled) for (const device of idled) if (!seen.includes(device)) seen.push(device);
+    }
+    return seen;
+  }
+
+  function render() {
+    const tick = ticks[index];
+    el('time').textContent = (tick ? tick.t : 0).toFixed(2) + ' s';
+    scrub.value = String(index);
+    tiles.forEach((tile, armIndex) => {
+      const reading = armAt(index, armIndex);
+      const deg = reading ? reading.deg : tile.arm.start_deg;
+      const [ex, ey] = tile.at(deg, tile.R * 0.85);
+      tile.line.setAttribute('x2', ex);
+      tile.line.setAttribute('y2', ey);
+      const share = Math.max(0.15, Math.min(1, tile.arm.pivot_to_mass_m / 0.4));
+      const [mx, my] = tile.at(deg, tile.R * 0.85 * share);
+      tile.mass.setAttribute('cx', mx);
+      tile.mass.setAttribute('cy', my);
+      const stopped = reading && reading.stop !== 'none';
+      tile.figure.classList.toggle('at-stop', Boolean(stopped));
+      tile.figure.dataset.deg = String(deg);
+      tile.figure.dataset.stop = reading ? reading.stop : '';
+      tile.caption.textContent = tile.arm.name + ': ' + fixed(deg, 1) + '°' + (stopped ? ' · at its ' + reading.stop + ' stop' : '');
+    });
+    const reading = armAt(index, chosen);
+    el('read-step').textContent = tick && tick.step ? tick.step : '—';
+    el('read-deg').textContent = reading ? fixed(reading.deg, 1) + ' °' : '—';
+    el('read-degPerS').textContent = reading ? fixed(reading.degPerS, 1) + ' °/s' : '—';
+    el('read-power').textContent = reading ? fixed(reading.power, 2) : '—';
+    el('read-amps').textContent = reading ? fixed(reading.amps, 2) + ' A' : '—';
+    el('read-stop').textContent = reading ? (reading.stop === 'none' ? 'No' : 'Its ' + reading.stop + ' stop') : '—';
+    const idled = idledUpTo(ticks.length - 1);
+    const list = el('idle-list');
+    list.replaceChildren(...idled.map((device) => {
+      const item = document.createElement('li');
+      item.className = 'mono';
+      item.textContent = device;
+      return item;
+    }));
+    el('idle-none').hidden = idled.length > 0;
+    for (const plot of plots) drawPlot(plot);
+    play.disabled = rec.live && !rec.outcome ? true : ticks.length < 2;
+  }
+
+  function sayOutcome() {
+    const outcome = el('outcome');
+    outcome.classList.remove('failed');
+    if (rec.disconnected) { outcome.textContent = 'Lost the bench: the run may still be going.'; return; }
+    if (rec.outcome) {
+      outcome.textContent = 'Outcome: ' + rec.outcome;
+      outcome.classList.toggle('failed', !/^(done|stopped)/.test(rec.outcome));
+    } else {
+      outcome.textContent = rec.live ? (ticks.length ? 'Running' : 'Starting') : '';
+    }
+    stop.hidden = !rec.live || Boolean(rec.outcome) || Boolean(rec.disconnected);
+  }
+
+  function setIndex(i) {
+    index = Math.max(0, Math.min(ticks.length - 1, i));
+    render();
+  }
+
+  scrub.max = String(Math.max(0, ticks.length - 1));
+  scrub.addEventListener('input', () => {
+    following = false;
+    follow.hidden = !rec.live || Boolean(rec.outcome);
+    setIndex(parseInt(scrub.value, 10));
+  });
+  follow.addEventListener('click', () => { following = true; setIndex(ticks.length - 1); });
+  play.addEventListener('click', () => {
+    if (playing) { clearInterval(playing); playing = null; play.textContent = 'Play'; return; }
+    if (index >= ticks.length - 1) setIndex(0);
+    play.textContent = 'Pause';
+    const began = performance.now();
+    const from = ticks[index].t;
+    playing = setInterval(() => {
+      const t = from + (performance.now() - began) / 1000;
+      let i = index;
+      while (i < ticks.length - 1 && ticks[i + 1].t <= t) i++;
+      setIndex(i);
+      if (i >= ticks.length - 1) { clearInterval(playing); playing = null; play.textContent = 'Play'; }
+    }, 20);
+  });
+  stop.addEventListener('click', () => {
+    stop.disabled = true;
+    fetch('stop', { method: 'POST' })
+      .then(async (r) => { if (!r.ok) { el('outcome').textContent = 'Could not stop: ' + (await r.text()); stop.disabled = false; } })
+      .catch(() => { el('outcome').textContent = 'Could not reach the bench to stop the run.'; stop.disabled = false; });
+  });
+  window.addEventListener('resize', render);
+
+  index = rec.live ? Math.max(0, ticks.length - 1) : 0;
+  sayOutcome();
+  render();
+
+  if (rec.live) {
+    const poll = async () => {
+      try {
+        const response = await fetch('ticks?from=' + ticks.length, { cache: 'no-store' });
+        const update = await response.json();
+        if (update.ticks.length) {
+          ticks.push(...update.ticks);
+          scrub.max = String(ticks.length - 1);
+          if (following) index = ticks.length - 1;
+          render();
+        }
+        if (update.outcome) { rec.outcome = update.outcome; follow.hidden = true; sayOutcome(); render(); return; }
+        sayOutcome();
+      } catch (e) {
+        rec.disconnected = true; sayOutcome(); render(); return;
+      }
+      setTimeout(poll, 50);
+    };
+    poll();
+    if (rec.awaited) {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        fetch('ready', { method: 'POST' }).then(() => { rec.awaited = false; }, () => {});
+      }));
+    }
+  }
+
+  window.rigRun = {
+    started: true,
+    get index() { return index; },
+    get ticks() { return ticks.length; },
+    get outcome() { return rec.outcome; },
+    show(i) { following = false; setIndex(i); }
+  };
+})();
+</script>
+</body>
+</html>

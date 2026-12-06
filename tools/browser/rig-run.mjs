@@ -1,0 +1,279 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chrome, sim, TYPES, WHILE_A_VIEW_DRAWS } from './bench.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+const ANSWERED = JSON.parse(fs.readFileSync(path.join(here, 'rig-run-answers.json'), 'utf8'));
+const THE_RIGS = JSON.parse(fs.readFileSync(path.join(here, 'rig-answers.json'), 'utf8')).added;
+const OP_MODE = 'Arm half up';
+const RIG = 'arm-test';
+const RUN = `/sim/run?opmode=${OP_MODE}&rig=${RIG}&begin=ready`;
+const TICKS_A_POLL = 10;
+const WIDE = { width: 1280, height: 900 };
+const PHONE = { width: 390, height: 844 };
+
+const OTHER_ANSWERS = {
+  '/sim/status': { running: false, runs: [] },
+  '/sim/launches': { launches: [] },
+  '/sim/feeds': { feeds: [] }
+};
+
+const wrong = [];
+function check(ok, saying) {
+  if (!ok) {
+    wrong.push(saying);
+  }
+}
+
+const sent = [];
+const asked = [];
+let served = 0;
+let toldReady = false;
+
+function json(response, answer, status = 200) {
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  response.end(JSON.stringify(answer));
+}
+
+function pageOf(recording) {
+  const template = fs.readFileSync(path.join(sim, 'rig-run.html'), 'utf8');
+  return template.replace('__TITLE__', recording.name)
+    .replace('__DATA__', JSON.stringify(recording).replace(/</g, '\\u003c'));
+}
+
+function served200(response, recording) {
+  response.writeHead(200, { 'Content-Type': TYPES['.html'] });
+  response.end(pageOf(recording));
+}
+
+function serve() {
+  const server = http.createServer((request, response) => {
+    const [rawPath, rawQuery] = request.url.split('?');
+    const path_ = decodeURIComponent(rawPath);
+    const query = rawQuery ? decodeURIComponent(rawQuery) : '';
+    const asking = `${request.method} ${path_}${query ? '?' + query : ''}`;
+    asked.push(path_);
+    if (request.method === 'POST') {
+      sent.push(asking);
+    }
+    if (asking === 'GET /sim/rigs') {
+      json(response, THE_RIGS);
+      return;
+    }
+    if (asking === 'GET /sim/catalog') {
+      json(response, ANSWERED.catalog);
+      return;
+    }
+    if (asking === `POST ${RUN}`) {
+      json(response, { id: 1 });
+      return;
+    }
+    if (asking === 'GET /sim/runs/1/') {
+      served = 0;
+      served200(response, ANSWERED.live);
+      return;
+    }
+    if (asking === 'POST /sim/runs/1/ready') {
+      toldReady = true;
+      json(response, {});
+      return;
+    }
+    if (request.method === 'GET' && path_ === '/sim/runs/1/ticks') {
+      const from = Number(new URLSearchParams(query).get('from'));
+      const all = ANSWERED.raised.ticks;
+      const until = toldReady ? Math.min(all.length, from + TICKS_A_POLL) : from;
+      served = until;
+      json(response, {
+        outcome: until >= all.length ? ANSWERED.raised.outcome : null,
+        ticks: all.slice(from, until)
+      });
+      return;
+    }
+    if (asking === 'GET /replays/raised') {
+      served200(response, ANSWERED.raised);
+      return;
+    }
+    if (asking === 'GET /replays/fell') {
+      served200(response, ANSWERED.fell);
+      return;
+    }
+    if (request.method === 'GET' && Object.prototype.hasOwnProperty.call(OTHER_ANSWERS, path_)) {
+      json(response, OTHER_ANSWERS[path_]);
+      return;
+    }
+    if (asking !== 'GET /') {
+      response.writeHead(404).end('no route: ' + asking);
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': TYPES['.html'] });
+    response.end(fs.readFileSync(path.join(sim, 'dashboard.html')));
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+async function untilTrue(page, fn, arg, timeout = 15_000) {
+  try {
+    await page.waitForFunction(fn, arg, { timeout });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+const readout = (frame, key) => frame.locator(`#read-${key}`).textContent();
+const tileSays = (frame) => frame.locator('#rig-tile figure').evaluate((tile) => ({
+  deg: Number(tile.dataset.deg), stop: tile.dataset.stop
+}));
+
+async function theRigTabRunsTheOpModeOnTheRigAndShowsItLive(browser, base) {
+  const page = await browser.newPage({ viewport: WIDE });
+  const threw = [];
+  page.on('pageerror', (e) => threw.push(String((e && e.message) || e)));
+  await page.goto(base + '/#rig', { waitUntil: 'load', timeout: 60_000 });
+  check(await untilTrue(page, () => document.getElementById('rig-title').textContent === 'arm-test'),
+        'the Rig tab never chose arm-test');
+  check(await untilTrue(page, () => !document.getElementById('rig-run').hidden
+                                  && document.querySelectorAll('#rig-opmode option').length > 0),
+        'the Rig tab offers no op mode to run on arm-test');
+  const offered = await page.locator('#rig-opmode option').evaluateAll((all) => all.map((one) => one.value));
+  check(offered.join('|') === ANSWERED.catalog.map((entry) => entry.name).join('|'),
+        `the op modes offered are ${offered.join(', ')}`);
+  await page.locator('#rig-opmode').selectOption(OP_MODE);
+  await page.locator('#rig-run-go').click(WHILE_A_VIEW_DRAWS);
+  check(await untilTrue(page, () => document.getElementById('rig-stage').getAttribute('src') === '/sim/runs/1/'),
+        'pressing Run shows no run');
+  check(sent.includes(`POST ${RUN}`), `pressing Run sent ${sent.join(' ')}`);
+  const frame = page.frameLocator('#rig-stage');
+  const inner = page.frames().find((f) => f.url().endsWith('/sim/runs/1/')) || null;
+  const live = inner || (await (async () => {
+    await page.waitForTimeout(500);
+    return page.frames().find((f) => f.url().endsWith('/sim/runs/1/'));
+  })());
+  check(Boolean(live), 'the run page never loaded in the Rig tab');
+  if (!live) {
+    await page.close();
+    return threw;
+  }
+  check(await untilTrue(live, () => window.rigRun && window.rigRun.started), 'the run page never started');
+  check(await untilTrue(live, () => window.rigRun.ticks > 0 && window.rigRun.ticks < 151 && !document.getElementById('stop').hidden),
+        'while the run goes on the run page offers no Stop');
+  check(toldReady, 'the run page never told the bench it was ready, so the run would be held');
+  check(await untilTrue(live, () => window.rigRun.outcome === 'done', undefined, 30_000), 'the live run never ended');
+  check(await untilTrue(live, () => window.rigRun.index === 150), 'the live run page does not follow the newest tick');
+  const tile = await tileSays(frame);
+  check(tile.stop === 'upper' && tile.deg === 90, `live, the arm ends at ${tile.deg}° against ${tile.stop}, not 90° at its upper stop`);
+  const amps = await readout(frame, 'amps');
+  check(amps === '4.25 A', `live, the arm ends drawing ${amps}, not its stall at half power, 4.25 A`);
+  check(await frame.locator('#stop').isHidden(), 'a run that is over still offers Stop');
+  const outcome = await frame.locator('#outcome').textContent();
+  check(outcome.includes('done'), `the run page says "${outcome}" of a run that is done`);
+  const idled = await frame.locator('#idle-list li').allTextContents();
+  check(idled.join('|') === 'DcMotorEx leftFront', `the devices listed idle are ${JSON.stringify(idled)}`);
+  for (const plot of ['deg', 'degPerS', 'power', 'amps', 'stop']) {
+    const points = await frame.locator(`[data-plot="${plot}"] polyline`).evaluate(
+      (line) => line.getAttribute('points').trim().split(/\s+/).length).catch(() => 0);
+    check(points >= 151, `live, the ${plot} plot draws ${points} points of 151 ticks`);
+  }
+  check(served === ANSWERED.raised.ticks.length, `the run page asked for ${served} ticks of ${ANSWERED.raised.ticks.length}`);
+  await page.close();
+  return threw;
+}
+
+async function opened(browser, base, at, viewport = WIDE) {
+  const page = await browser.newPage({ viewport });
+  const threw = [];
+  page.on('pageerror', (e) => threw.push(String((e && e.message) || e)));
+  await page.goto(base + at, { waitUntil: 'load', timeout: 60_000 });
+  check(await untilTrue(page, () => window.rigRun && window.rigRun.started), `${at} never started`);
+  return { page, threw };
+}
+
+async function theReplayShowsTheArmClimbToItsUpperStopAndItsCurrentClimbToStall(browser, base) {
+  const { page, threw } = await opened(browser, base, '/replays/raised');
+  await page.evaluate(() => window.rigRun.show(0));
+  const start = await tileSays(page);
+  check(start.stop === 'lower' && start.deg === -30, `the replay begins at ${start.deg}° against ${start.stop}`);
+  await page.evaluate(() => window.rigRun.show(10));
+  const early = await tileSays(page);
+  const earlyAmps = parseFloat(await readout(page, 'amps'));
+  check(early.stop === 'none' && early.deg > -30 && early.deg < 90, `0.2 s in the arm is at ${early.deg}° against ${early.stop}`);
+  check(earlyAmps < 4.25, `0.2 s in the arm draws ${earlyAmps} A, not less than its stall`);
+  await page.evaluate(() => window.rigRun.show(150));
+  const end = await tileSays(page);
+  check(end.stop === 'upper' && end.deg === 90, `the replay ends at ${end.deg}° against ${end.stop}`);
+  const amps = await readout(page, 'amps');
+  check(amps === '4.25 A', `the replay ends drawing ${amps}, not 4.25 A`);
+  const stopSays = await readout(page, 'stop');
+  check(stopSays === 'Its upper stop', `at the end the page says the arm is at "${stopSays}"`);
+  await page.locator('#scrub').fill('0');
+  check(await page.evaluate(() => window.rigRun.index) === 0, 'dragging the time back to the start does not show it');
+  await page.locator('#play').click(WHILE_A_VIEW_DRAWS);
+  check(await untilTrue(page, () => window.rigRun.index > 5), 'Play does not play the replay');
+  check(await page.locator('#stop').isHidden(), 'a replay offers Stop');
+  await page.close();
+  return threw;
+}
+
+async function theReplayShowsTheArmFallToItsLowerStopWithNoPower(browser, base) {
+  const { page, threw } = await opened(browser, base, '/replays/fell');
+  await page.evaluate(() => window.rigRun.show(0));
+  const start = await tileSays(page);
+  check(start.deg === 45 && start.stop === 'none', `let go, the arm begins at ${start.deg}° against ${start.stop}`);
+  await page.evaluate(() => window.rigRun.show(150));
+  const end = await tileSays(page);
+  check(end.stop === 'lower' && end.deg === -30, `let go, the arm ends at ${end.deg}° against ${end.stop}`);
+  const power = await readout(page, 'power');
+  check(power === '0.00', `let go, the arm's power reads ${power}`);
+  await page.close();
+  return threw;
+}
+
+async function theRunPageFitsAPhone(browser, base) {
+  const { page, threw } = await opened(browser, base, '/replays/raised', PHONE);
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(wide <= 0, `on a phone the run page scrolls ${wide}px sideways`);
+  await page.close();
+  return threw;
+}
+
+async function main() {
+  const server = await serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let browser = null;
+  const threw = [];
+  try {
+    browser = await chrome();
+    threw.push(...await theRigTabRunsTheOpModeOnTheRigAndShowsItLive(browser, base));
+    threw.push(...await theReplayShowsTheArmClimbToItsUpperStopAndItsCurrentClimbToStall(browser, base));
+    threw.push(...await theReplayShowsTheArmFallToItsLowerStopWithNoPower(browser, base));
+    threw.push(...await theRunPageFitsAPhone(browser, base));
+  } catch (stuck) {
+    wrong.push(String((stuck && stuck.message) || stuck));
+  } finally {
+    if (browser) {
+      await browser.close();
+    }
+    server.close();
+  }
+  check(threw.length === 0, `a page threw: ${threw.join('; ')}`);
+  const elsewhere = [...new Set(asked.filter((one) => one !== '/' && one !== '/favicon.ico'
+      && !one.startsWith('/sim/') && !one.startsWith('/replays/')))];
+  check(elsewhere.length === 0, `a page asked for ${elsewhere.join(', ')}, which the simulator does not serve`);
+
+  if (wrong.length) {
+    console.error('a run on a rig was not shown as it should be:');
+    for (const saying of wrong) {
+      console.error('  ' + saying);
+    }
+    process.exit(1);
+  }
+  console.log('the Rig tab offers the op modes, runs Arm half up on arm-test and shows it live: Stop while it runs,'
+      + ' the arm raised to its upper stop drawing its stall of 4.25 A, leftFront listed idle and every plot drawn;'
+      + ' the replay shows the arm climb from its lower stop to its upper stop and its current climb to stall, plays,'
+      + ' and shows an arm let go fall from 45° to its lower stop, and the run page fits a phone.');
+}
+
+await main();

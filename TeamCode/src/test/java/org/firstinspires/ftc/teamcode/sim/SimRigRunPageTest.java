@@ -1,0 +1,153 @@
+package org.firstinspires.ftc.teamcode.sim;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.firstinspires.ftc.teamcode.sim.TestTeleOps.ArmHalfUpTeleOp;
+import org.firstinspires.ftc.teamcode.sim.TestTeleOps.ArmLetGoTeleOp;
+import org.firstinspires.ftc.teamcode.simcore.RigName;
+import org.junit.After;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+public class SimRigRunPageTest {
+    private static final Path BROWSER_CHECKS = Paths.get("..", "tools", "browser");
+    private static final Path THE_CHECK = BROWSER_CHECKS.resolve("rig-run.mjs");
+    private static final Path WHAT_THE_RUN_IS_ANSWERED = BROWSER_CHECKS.resolve("rig-run-answers.json");
+    private static final Pattern RECORDING =
+            Pattern.compile("<script id=\"recording\" type=\"application/json\">(.*?)</script>", Pattern.DOTALL);
+    private static final double SECONDS = 3;
+
+    @Rule
+    public TemporaryFolder folder = new TemporaryFolder();
+
+    private SimBench bench;
+
+    @After
+    public void stopTheBench() {
+        if (bench != null) {
+            bench.stop();
+        }
+    }
+
+    private static SimDriverStation.Placement.OnARig armTestStartingAt(double degrees) {
+        return new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.rigStartingAt(degrees));
+    }
+
+    private SimRecording ranOnARig(String name, OpMode opMode, SimDriverStation.Placement.OnARig placed) {
+        SimRecording recording = new SimRecording(name, SimCatalog.TELEOP);
+        SimRunner.record(
+                recording,
+                opMode,
+                new SimRig(placed, said -> {}),
+                SECONDS,
+                folder.getRoot().toPath(),
+                new SimDriverStation(),
+                SimRunner.Pace.FASTEST);
+        return recording;
+    }
+
+    private static JsonElement recordingIn(String page) {
+        Matcher found = RECORDING.matcher(page);
+        assertTrue("the page carries no recording", found.find());
+        return new Gson().fromJson(found.group(1), JsonElement.class);
+    }
+
+    private String whatTheBenchAnswersTheRun() throws IOException {
+        bench = new SimBench(
+                SimCatalog.of(ArmHalfUpTeleOp.class, ArmLetGoTeleOp.class),
+                null,
+                folder.newFolder().toPath(),
+                SimBench.Waits.ofTheBench());
+        SimRecording raised = ranOnARig("Arm half up", new ArmHalfUpTeleOp(), armTestStartingAt(-30));
+        SimRecording fell = ranOnARig("Arm let go", new ArmLetGoTeleOp(), armTestStartingAt(45));
+        SimRecording starting = new SimRecording("Arm half up", SimCatalog.TELEOP);
+        starting.madeOn(raised.madeOn());
+        starting.onARig(armTestStartingAt(-30));
+        JsonObject answers = new JsonObject();
+        answers.add(
+                "catalog",
+                new Gson()
+                        .fromJson(
+                                bench.routes("ada").handle(TinyHttpServer.Request.of("GET", "/catalog", "")).body,
+                                JsonElement.class));
+        answers.add("live", recordingIn(SimReplayPage.live(starting, "../../assets/", true)));
+        answers.add("raised", recordingIn(SimReplayPage.written(raised)));
+        answers.add("fell", recordingIn(SimReplayPage.written(fell)));
+        return new GsonBuilder().serializeNulls().create().toJson(answers);
+    }
+
+    @Test
+    public void halfPowerRaisesTheArmToItsUpperStopAtStallAndNoPowerLetsItFallToItsLowerStopInTheRunsPages()
+            throws IOException {
+        JsonObject answers = new Gson().fromJson(whatTheBenchAnswersTheRun(), JsonObject.class);
+
+        JsonObject raised = lastArm(answers.getAsJsonObject("raised"));
+        JsonObject fell = lastArm(answers.getAsJsonObject("fell"));
+        assertEquals("upper", raised.get("stop").getAsString());
+        assertEquals(90, raised.get("deg").getAsDouble(), 0);
+        assertEquals(4.25, raised.get("amps").getAsDouble(), 0);
+        assertEquals("lower", fell.get("stop").getAsString());
+        assertEquals(-30, fell.get("deg").getAsDouble(), 0);
+    }
+
+    private static JsonObject lastArm(JsonObject recording) {
+        com.google.gson.JsonArray ticks = recording.getAsJsonArray("ticks");
+        return ticks.get(ticks.size() - 1)
+                .getAsJsonObject()
+                .getAsJsonObject("rig")
+                .getAsJsonArray("arms")
+                .get(0)
+                .getAsJsonObject();
+    }
+
+    @Test
+    public void whatTheRunPagesBrowserCheckIsAnsweredIsShapedAsTheBenchAnswersIt() throws IOException {
+        String answered = whatTheBenchAnswersTheRun();
+
+        if (Boolean.getBoolean(SimTrace.REGENERATE)) {
+            RepoFile.write(WHAT_THE_RUN_IS_ANSWERED, answered.getBytes(StandardCharsets.UTF_8));
+            throw new AssertionError("regenerated " + WHAT_THE_RUN_IS_ANSWERED.toAbsolutePath()
+                    + ". A run that wrote the answers has not checked them: read the diff, then re-run without -D"
+                    + SimTrace.REGENERATE + ".");
+        }
+        assertTrue(
+                "no answers at " + WHAT_THE_RUN_IS_ANSWERED.toAbsolutePath() + " for the rig run's check. Write"
+                        + " them with:\n  ./gradlew :TeamCode:testDebugUnitTest --rerun -D" + SimTrace.REGENERATE
+                        + "=true --tests '*SimRigRunPageTest*'",
+                Files.isRegularFile(WHAT_THE_RUN_IS_ANSWERED));
+        JsonElement kept = new Gson()
+                .fromJson(
+                        new String(Files.readAllBytes(WHAT_THE_RUN_IS_ANSWERED), StandardCharsets.UTF_8),
+                        JsonElement.class);
+        assertEquals(
+                "the answers " + THE_CHECK + " gives the rig run's pages are no longer as the bench gives them;"
+                        + " regenerate with -D" + SimTrace.REGENERATE + "=true --tests '*SimRigRunPageTest*'",
+                new Gson().fromJson(answered, JsonElement.class),
+                kept);
+    }
+
+    @Test
+    public void theBrowserCheckRunsTheOpModeItsAnswersWereMadeWithOnTheRigTheyWereMadeOn() throws IOException {
+        String check = new String(Files.readAllBytes(THE_CHECK), StandardCharsets.UTF_8);
+
+        for (String sent : List.of("Arm half up", SimRigTabTest.NAMED)) {
+            assertTrue(THE_CHECK + " expects the tab to send " + sent, check.contains("'" + sent + "'"));
+        }
+    }
+}
