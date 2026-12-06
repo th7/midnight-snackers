@@ -35,6 +35,8 @@ import org.firstinspires.ftc.teamcode.simcore.HubPort;
 import org.firstinspires.ftc.teamcode.simcore.LimitSwitches;
 import org.firstinspires.ftc.teamcode.simcore.MotorType;
 import org.firstinspires.ftc.teamcode.simcore.Rig;
+import org.firstinspires.ftc.teamcode.simcore.RigCondition;
+import org.firstinspires.ftc.teamcode.simcore.RigConditions;
 import org.firstinspires.ftc.teamcode.simcore.RigWorld;
 import org.firstinspires.ftc.teamcode.simcore.RunMode;
 import org.firstinspires.ftc.teamcode.simcore.Seconds;
@@ -54,13 +56,15 @@ public final class SimRig implements SimWorld {
     private final FakeDashboard dashboard = new FakeDashboard();
     private final List<String> idledSinceTheLastTick = new ArrayList<>();
     private final SimDriverStation.Placement.OnARig placed;
+    private final String drawn;
     private RigWorld world;
     private long nanos = 0;
 
     public SimRig(SimDriverStation.Placement.OnARig placed, Consumer<String> said) {
         this.said = said;
         this.placed = placed;
-        this.world = RigWorld.of(placed.rig());
+        this.world = placed.seed() == null ? RigWorld.of(placed.rig()) : RigWorld.seeded(placed.rig(), placed.seed());
+        this.drawn = drawn(placed, world);
         this.battery = new FakeVoltageSensor(world.volts());
         for (Rig.Mechanism mechanism : placed.rig().mechanisms()) {
             for (Rig.Motor turning : mechanism.motors()) {
@@ -92,6 +96,42 @@ public final class SimRig implements SimWorld {
         }
         hardwareMap.voltageSensor.put(placed.rig().conditions().voltageSensor().name(), battery);
         readTheSensors();
+    }
+
+    public String drawn() {
+        return drawn;
+    }
+
+    private static String drawn(SimDriverStation.Placement.OnARig placed, RigWorld world) {
+        RigConditions conditions = placed.rig().conditions();
+        String battery = String.format(
+                "battery %.2f V resistance %.2f ohm drain %.4f V/s",
+                world.volts(),
+                conditions.value(RigCondition.RESISTANCE_OHMS),
+                conditions.value(RigCondition.DRAIN_VOLTS_PER_SECOND));
+        if (placed.seed() == null) {
+            return String.format(
+                    "exact: %s; loop %.0f ms steady", battery, conditions.value(RigCondition.LOOP_SECONDS) * 1000);
+        }
+        StringBuilder strays = new StringBuilder();
+        for (RigWorld.Strayed strayed : world.strays()) {
+            strays.append(String.format(
+                    " %s torque x%.3f speed x%.3f mass x%.3f;",
+                    strayed.name().name(),
+                    strayed.stray().torque(),
+                    strayed.stray().speed(),
+                    strayed.stray().mass()));
+        }
+        return String.format(
+                "seed %d:%s %s; loop %.0f ms spread %.2f hiccups %.0f%% of %.0f to %.0f ms",
+                placed.seed(),
+                strays,
+                battery,
+                conditions.value(RigCondition.LOOP_SECONDS) * 1000,
+                conditions.value(RigCondition.LOOP_SPREAD),
+                conditions.value(RigCondition.HICCUP_CHANCE) * 100,
+                conditions.value(RigCondition.SHORTEST_HICCUP_SECONDS) * 1000,
+                conditions.value(RigCondition.LONGEST_HICCUP_SECONDS) * 1000);
     }
 
     @Override

@@ -178,8 +178,9 @@ final class SimRigs {
         return deleted(file);
     }
 
-    synchronized Checked<SimDriverStation.Placement.OnARig> placing(String name) {
-        return RigName.of(name).then(named -> rig(name).map(rig -> new SimDriverStation.Placement.OnARig(named, rig)));
+    synchronized Checked<SimDriverStation.Placement.OnARig> placing(String name, Long seed) {
+        return RigName.of(name)
+                .then(named -> rig(name).map(rig -> new SimDriverStation.Placement.OnARig(named, rig, seed)));
     }
 
     Response refusedToRun(String name, String rule) {

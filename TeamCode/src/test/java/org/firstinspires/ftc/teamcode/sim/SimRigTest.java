@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.sim;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -412,6 +413,80 @@ public class SimRigTest {
         assertTrue(opMode.volts.toString(), java.util.Collections.min(opMode.volts) < 11.9);
         assertEquals(0.02, ticks.get(1).seconds - ticks.get(0).seconds, 1e-12);
         assertEquals(1.0, ticks.get(ticks.size() - 1).seconds, 1e-9);
+    }
+
+    private List<SimRecording.Tick> runOnSeed(Rig rig, OpMode opMode, double seconds, Long seed) {
+        SimRig sim = new SimRig(
+                new SimDriverStation.Placement.OnARig(Valid.value(RigName.of("arm-test")), rig, seed), said::add);
+        return SimRunner.record(
+                        new SimRecording("PowersTheArm", SimCatalog.TELEOP),
+                        opMode,
+                        sim,
+                        seconds,
+                        folder.getRoot().toPath(),
+                        new SimDriverStation(),
+                        SimRunner.Pace.FASTEST)
+                .ticks();
+    }
+
+    private static List<Double> loopsOf(List<SimRecording.Tick> ticks) {
+        List<Double> loops = new ArrayList<>();
+        for (int i = 1; i < ticks.size(); i++) {
+            loops.add(ticks.get(i).seconds - ticks.get(i - 1).seconds);
+        }
+        return loops;
+    }
+
+    @Test
+    public void aRigOnTheSameSeedRunsTheSameAndOnAnotherSeedRunsOtherwiseOnALoopThatVaries() {
+        PowersTheArm seven = new PowersTheArm(0.5);
+        PowersTheArm sevenAgain = new PowersTheArm(0.5);
+        PowersTheArm eight = new PowersTheArm(0.5);
+
+        List<SimRecording.Tick> sevenTicks = runOnSeed(rigStartingAt(-30), seven, 1, 7L);
+        List<SimRecording.Tick> sevenAgainTicks = runOnSeed(rigStartingAt(-30), sevenAgain, 1, 7L);
+        List<SimRecording.Tick> eightTicks = runOnSeed(rigStartingAt(-30), eight, 1, 8L);
+
+        assertEquals(seven.volts, sevenAgain.volts);
+        assertEquals(loopsOf(sevenTicks), loopsOf(sevenAgainTicks));
+        assertNotEquals(seven.volts, eight.volts);
+        assertNotEquals(loopsOf(sevenTicks), loopsOf(eightTicks));
+        assertTrue(new java.util.HashSet<>(loopsOf(sevenTicks)).size() > 10);
+    }
+
+    @Test
+    public void aRigOnNoSeedRunsTheExactRigOnASteadyLoop() {
+        PowersTheArm opMode = new PowersTheArm(0.5);
+
+        List<SimRecording.Tick> ticks = runOnSeed(rigStartingAt(-30), opMode, 1, null);
+
+        assertEquals(12, opMode.volts.get(0), 0);
+        for (double loop : loopsOf(ticks)) {
+            assertEquals(0.02, loop, 1e-9);
+        }
+    }
+
+    @Test
+    public void aRigSaysTheSeedItIsOnAndWhatItDrew() {
+        SimRig seven = new SimRig(
+                new SimDriverStation.Placement.OnARig(Valid.value(RigName.of("arm-test")), rigStartingAt(-30), 7L),
+                said::add);
+        SimRig exact = new SimRig(
+                new SimDriverStation.Placement.OnARig(Valid.value(RigName.of("arm-test")), rigStartingAt(-30), null),
+                said::add);
+        PowersTheArm opMode = new PowersTheArm(0);
+        seven.wire(opMode);
+        opMode.init();
+
+        String drawn = seven.drawn();
+
+        assertTrue(drawn, drawn.startsWith("seed 7: arm torque x"));
+        assertTrue(
+                drawn,
+                drawn.contains(String.format(
+                        "; battery %.2f V resistance 0.10 ohm drain 0.0040 V/s;", opMode.battery.getVoltage())));
+        assertTrue(drawn, drawn.endsWith("; loop 20 ms spread 0.15 hiccups 2% of 80 to 200 ms"));
+        assertEquals("exact: battery 12.00 V resistance 0.10 ohm drain 0.0040 V/s; loop 20 ms steady", exact.drawn());
     }
 
     @Test

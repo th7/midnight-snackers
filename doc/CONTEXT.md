@@ -867,7 +867,10 @@ lift or a limit switch, with the fix. From version 17 each tick also carries
 every roller's angle, speed, power, current and whether its motor is busy, every
 positional servo's commanded and actual angle, and every continuous servo's pulse,
 speed and angle, and a child below 17 is refused a rig holding a roller or a
-servo, with the fix. Only the bench and its child speak this protocol: the browser's page
+servo, with the fix. From version 18 a rig's start line also carries its **seed**,
+if it has one, and each tick also carries the battery's voltage and the loop's
+period, and a child below 18 is refused a run on a seed or on a rig whose
+**conditions** are changed, with the fix. Only the bench and its child speak this protocol: the browser's page
 is reloaded when it changes, so it is never versioned. A tick's
 line is also the form the replay page reads, so a run the bench knows
 only by its lines is the same page the child wrote from its own
@@ -2273,7 +2276,12 @@ either kind with an optional `"lower_switch"` and `"upper_switch"` naming its
 written in the lowest format that holds it: arms alone with no switch in format 1,
 which builds before the lift read, one with a lift or a switch and nothing newer in
 format 2, which builds before the roller and servos read, and one with a roller or
-a servo in format 3. A file in a format
+a servo in format 3. From format 4 a rig may also hold its **conditions**, as
+`"conditions": {"voltage_sensor", "flattest_v", "freshest_v", "resistance_ohm",
+"drain_v_per_s", "loop_s", "loop_spread", "shortest_loop_s", "hiccup_chance",
+"shortest_hiccup_s", "longest_hiccup_s", "spread"}`, any left out taking its value
+as built, and a rig whose conditions are all as built is written in the format its
+mechanisms need. A file in a format
 newer than this build reads is refused, naming its format, and is listed as one
 that cannot be read; every value is checked against its range as
 the file is read, so a rig the core holds is always one it can run. Its name is
@@ -2293,15 +2301,37 @@ Answered by `GET /sim/rigs` and changed by `POST /sim/rigs?name=`, `PUT` and
 /sim/rigs/<name>/mechanisms?kind=`; a run is `POST /sim/run?opmode=&rig=`.
 Classes: `SimRigs`; `tools/browser/rig.mjs`, `tools/browser/rig-run.mjs`.
 
+**Rig conditions** — The values of a whole **rig** rather than one mechanism,
+each with a label, unit and range: the battery's flattest and freshest voltage,
+its resistance and its drain, the name its voltage sensor is configured under
+(`Control Hub` as built), the loop's period, spread and shortest period, the
+chance of a hiccup each loop and its shortest and longest length, and the spread
+a **seed** strays each motorized mechanism by. Each pair must be the right way
+round, flattest no more than freshest, shortest loop no more than the loop, the
+loop no more than the shortest hiccup and that no more than the longest, and a set
+that breaks one is refused naming it. As built: 12.0 to 13.8 V, 0.1 Ω, 0.004 V/s,
+a 20 ms loop with spread 0.15 and shortest 15 ms, a 2% chance of a hiccup of 80
+to 200 ms, and a spread of 0.1. Classes: `RigConditions`, `RigCondition`.
+
 **Run on a rig** — A **run** whose world is a **rig** rather than Reginald on
-the field: no noise, a steady 12 V battery and a twenty-millisecond loop, each
+the field. Its battery sags by its resistance under the current every motor
+draws from it, each at its share of power, and drains as the run goes on; every
+motor gets the voltage it is at, and a voltage sensor under the name the
+**rig conditions** give reads it exactly. On a **seed**, chosen per rig and op mode
+and 1 until someone says otherwise, each motorized mechanism's stall torque, free
+speed and moving mass stray within the spread, each its own way, the battery
+starts between its flattest and freshest, and the loop varies with the odd
+hiccup, all drawn through `Noise` and `Draws` as Reginald's noise is, so the same
+seed gives the same rig; the run's log names the seed and the rig drawn. A blank
+seed is the exact rig: the battery starts at its flattest and the loop holds
+steady at its period. Each
 arm's and lift's motor written and read through its hub port as on the robot,
 `RUN_TO_POSITION` included, which the **hub** runs on a rig and refuses on
 Reginald, and each **limit switch** read as a touch sensor, each roller's motor as an arm's,
 each **positional servo** as a `Servo` and each **continuous servo** as a
 `CRServo` in the hardware map, heard by the pulse the SDK writes. It is no
 match, so it has no period, and goes on until the op mode ends or Stop. Classes:
-`SimRig`, `RigWorld`, `SimWorld`.
+`SimRig`, `RigWorld`, `Stray`, `SimWorld`, `StartPoses`.
 
 **Idle device** — A device the code asks the hardware map for that the rig does
 not have: it is made on the spot, takes whatever is written to it and reads zero,

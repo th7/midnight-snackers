@@ -186,7 +186,11 @@ public final class SimDriverStation {
             }
         }
 
-        record OnARig(RigName name, Rig rig) implements Placement {}
+        record OnARig(RigName name, Rig rig, Long seed) implements Placement {
+            public OnARig(RigName name, Rig rig) {
+                this(name, rig, null);
+            }
+        }
     }
 
     public static JsonObject startLine(Pose2d start) {
@@ -202,6 +206,9 @@ public final class SimDriverStation {
         if (placement instanceof Placement.OnARig onARig) {
             line.addProperty("rigName", onARig.name().name());
             line.add("rig", SimRigs.fileJson(onARig.rig()));
+            if (onARig.seed() != null) {
+                line.addProperty("seed", onARig.seed());
+            }
         } else if (placement instanceof Placement.OnTheField onTheField) {
             line.add("start", StartPoses.toJson(onTheField.start()));
             if (onTheField.seed() != null) {
@@ -303,7 +310,7 @@ public final class SimDriverStation {
             Rig rig = SimRigs.read(line.get("rig")).fold(read -> read, rule -> {
                 throw new IllegalArgumentException("not a rig: " + rule);
             });
-            place(new Placement.OnARig(name, rig));
+            place(new Placement.OnARig(name, rig, StartPoses.seedFromJson(line.get("seed"))));
             return;
         }
         if (line.has("gamepad") && line.has("state")) {

@@ -13,11 +13,13 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 import org.firstinspires.ftc.teamcode.sim.TinyHttpServer.Request;
 import org.firstinspires.ftc.teamcode.sim.TinyHttpServer.Response;
 import org.firstinspires.ftc.teamcode.simcore.Checked;
 import org.firstinspires.ftc.teamcode.simcore.Field;
 import org.firstinspires.ftc.teamcode.simcore.Moment;
+import org.firstinspires.ftc.teamcode.simcore.RigName;
 import org.firstinspires.ftc.teamcode.simcore.RobotDescription;
 import org.firstinspires.ftc.teamcode.simcore.RunState;
 import org.firstinspires.ftc.teamcode.simcore.Seconds;
@@ -218,8 +220,9 @@ public final class SimBench {
             this.entry = entry;
             this.startedBy = startedBy;
             this.placement = placement;
-            this.seed =
-                    placement instanceof SimDriverStation.Placement.OnTheField onTheField ? onTheField.seed() : null;
+            this.seed = placement instanceof SimDriverStation.Placement.OnTheField onTheField
+                    ? onTheField.seed()
+                    : ((SimDriverStation.Placement.OnARig) placement).seed();
             this.description = placement instanceof SimDriverStation.Placement.OnTheField onTheField
                     ? onTheField.description()
                     : RobotDescription.reginalds();
@@ -616,9 +619,21 @@ public final class SimBench {
                 .route(
                         "GET",
                         "/seed",
-                        (request, params) ->
-                                withOpMode(request, name -> Response.json(seedJson(startPoses.seed(name)))))
-                .route("PUT", "/seed", (request, params) -> withOpMode(request, name -> seed(name, request.body)))
+                        (request, params) -> withOpMode(
+                                request,
+                                name -> withRigNamed(
+                                        request.query("rig"),
+                                        rig -> Response.json(seedJson(
+                                                rig.isPresent()
+                                                        ? startPoses.rigSeed(
+                                                                name, rig.get().name())
+                                                        : startPoses.seed(name))))))
+                .route(
+                        "PUT",
+                        "/seed",
+                        (request, params) -> withOpMode(
+                                request,
+                                name -> withRigNamed(request.query("rig"), rig -> seed(name, rig, request.body))))
                 .route(
                         "GET",
                         "/place",
@@ -736,7 +751,14 @@ public final class SimBench {
         return Response.json(GSON.toJson(StartPoses.toJson(startPoses.put(opMode, pose))));
     }
 
-    private Response seed(String opMode, String body) {
+    private static Response withRigNamed(String rig, Function<Optional<RigName>, Response> then) {
+        if (rig == null) {
+            return then.apply(Optional.empty());
+        }
+        return RigName.of(rig).fold(named -> then.apply(Optional.of(named)), rule -> Response.error(400, rule));
+    }
+
+    private Response seed(String opMode, Optional<RigName> rig, String body) {
         Long seed;
         try {
             JsonObject json = GSON.fromJson(body, JsonObject.class);
@@ -747,7 +769,10 @@ public final class SimBench {
         } catch (RuntimeException e) {
             return Response.error(400, "not a seed: " + e.getMessage());
         }
-        return Response.json(seedJson(startPoses.putSeed(opMode, seed)));
+        return Response.json(seedJson(
+                rig.isPresent()
+                        ? startPoses.putRigSeed(opMode, rig.get().name(), seed)
+                        : startPoses.putSeed(opMode, seed)));
     }
 
     private static String seedJson(Long seed) {
@@ -827,7 +852,8 @@ public final class SimBench {
         }
         Optional<SimDriverStation.Placement> placement = Optional.empty();
         if (rigName != null) {
-            Checked<SimDriverStation.Placement.OnARig> onARig = rigs.placing(rigName);
+            Checked<SimDriverStation.Placement.OnARig> onARig =
+                    rigs.placing(rigName, startPoses.rigSeed(entry.get().name, rigName));
             if (onARig instanceof Checked.Rejected<SimDriverStation.Placement.OnARig> refused) {
                 return rigs.refusedToRun(rigName, refused.rule());
             }

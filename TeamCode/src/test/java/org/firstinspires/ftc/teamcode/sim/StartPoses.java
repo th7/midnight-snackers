@@ -17,11 +17,14 @@ final class StartPoses {
 
     static final long DEFAULT_SEED = 1;
 
+    private static final String RIG_SEEDS = "rigSeeds";
+
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
 
     private static final class Start {
         Pose2d pose = ORIGIN;
         Long seed = DEFAULT_SEED;
+        final Map<String, Long> rigSeeds = new LinkedHashMap<>();
     }
 
     private final Path file;
@@ -52,6 +55,12 @@ final class StartPoses {
                 if (record.has("seed")) {
                     start.seed = seedFromJson(record.get("seed"));
                 }
+                if (record.has(RIG_SEEDS)) {
+                    for (Map.Entry<String, JsonElement> rig :
+                            record.getAsJsonObject(RIG_SEEDS).entrySet()) {
+                        start.rigSeeds.put(rig.getKey(), seedFromJson(rig.getValue()));
+                    }
+                }
                 byOpMode.put(entry.getKey(), start);
             }
         } catch (RuntimeException e) {
@@ -65,6 +74,17 @@ final class StartPoses {
 
     synchronized Long seed(String opMode) {
         return startOf(opMode).seed;
+    }
+
+    synchronized Long rigSeed(String opMode, String rig) {
+        Map<String, Long> seeds = startOf(opMode).rigSeeds;
+        return seeds.containsKey(rig) ? seeds.get(rig) : Long.valueOf(DEFAULT_SEED);
+    }
+
+    synchronized Long putRigSeed(String opMode, String rig, Long seed) {
+        byOpMode.computeIfAbsent(opMode, name -> new Start()).rigSeeds.put(rig, seed);
+        save();
+        return seed;
     }
 
     private Start startOf(String opMode) {
@@ -89,6 +109,13 @@ final class StartPoses {
         for (Map.Entry<String, Start> entry : byOpMode.entrySet()) {
             JsonObject record = toJson(entry.getValue().pose);
             record.add("seed", seedToJson(entry.getValue().seed));
+            if (!entry.getValue().rigSeeds.isEmpty()) {
+                JsonObject rigSeeds = new JsonObject();
+                for (Map.Entry<String, Long> rig : entry.getValue().rigSeeds.entrySet()) {
+                    rigSeeds.add(rig.getKey(), seedToJson(rig.getValue()));
+                }
+                record.add(RIG_SEEDS, rigSeeds);
+            }
             body.add(entry.getKey(), record);
         }
         store.writeWhole(file, GSON.toJson(body).getBytes(StandardCharsets.UTF_8));

@@ -230,6 +230,37 @@ public class SimChildTest {
     }
 
     @Test
+    public void aRunOnARigOnASeedSaysTheSeedAndTheRigItDrewAndSendsTheBatteryAndLoopInItsTicks() throws Exception {
+        Process child = JvmChild.launchOnThisClasspath(
+                "--run", "Arm half up", "1", folder.getRoot().toString(), ArmHalfUpTeleOp.class.getName());
+        Writer in = new OutputStreamWriter(child.getOutputStream(), StandardCharsets.UTF_8);
+        in.write(new Gson()
+                        .toJson(SimDriverStation.startLine(new SimDriverStation.Placement.OnARig(
+                                Valid.value(RigName.of("arm-test")), SimRigTest.rigStartingAt(-30), 7L)))
+                + "\n");
+        in.flush();
+
+        Output output = run(child);
+
+        assertEquals(output.stderr, 0, output.exitCode);
+        assertTrue(output.stderr, output.stderr.contains("Rig: arm-test"));
+        assertTrue(output.stderr, output.stderr.contains("Rig drawn: seed 7: arm torque x"));
+        Gson gson = new Gson();
+        List<Double> volts = new ArrayList<>();
+        java.util.Set<Double> loops = new java.util.HashSet<>();
+        for (String line : output.stdout) {
+            JsonObject json = gson.fromJson(line, JsonObject.class);
+            if (json.has("rig")) {
+                volts.add(json.getAsJsonObject("rig").get("volts").getAsDouble());
+                loops.add(json.getAsJsonObject("rig").get("loopS").getAsDouble());
+            }
+        }
+        assertTrue(volts.toString(), volts.get(0) >= 12 && volts.get(0) <= 13.8);
+        assertTrue(volts.toString(), java.util.Collections.min(volts) < volts.get(0));
+        assertTrue(loops.toString(), loops.size() > 5);
+    }
+
+    @Test
     public void aLineTheChildCannotReadEndsTheRunWithThatAsItsOutcome() throws Exception {
         Process child = placed(
                 JvmChild.launchOnThisClasspath(

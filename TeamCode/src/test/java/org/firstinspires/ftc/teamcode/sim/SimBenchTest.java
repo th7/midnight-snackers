@@ -374,6 +374,58 @@ public class SimBenchTest {
     }
 
     @Test
+    public void eachRigHasASeedPerOpModeARouteSetsApartFromTheOpModesOwn() throws Exception {
+        bench = new SimBench(SimCatalog.of(ThreeLoopAuto.class), null, outputDir(), WAITS);
+        String opMode = "opmode=" + encode("Count to three");
+
+        assertEquals("{\"seed\":1}", routes().handle(get("/seed?" + opMode + "&rig=arm-test")).body);
+        Response set = routes().handle(put("/seed?" + opMode + "&rig=arm-test", "{\"seed\": 7}"));
+        assertEquals(set.body, 200, set.status);
+        assertEquals("{\"seed\":7}", set.body);
+        assertEquals("{\"seed\":7}", routes().handle(get("/seed?" + opMode + "&rig=arm-test")).body);
+        assertEquals("{\"seed\":1}", routes().handle(get("/seed?" + opMode + "&rig=roller-test")).body);
+        assertEquals("{\"seed\":1}", routes().handle(get("/seed?" + opMode)).body);
+
+        Response exact = routes().handle(put("/seed?" + opMode + "&rig=arm-test", "{\"seed\": null}"));
+        assertEquals("{\"seed\":null}", exact.body);
+        assertEquals("{\"seed\":null}", routes().handle(get("/seed?" + opMode + "&rig=arm-test")).body);
+
+        Response badRig = routes().handle(put("/seed?" + opMode + "&rig=" + encode("not a rig/"), "{\"seed\": 1}"));
+        assertEquals(badRig.body, 400, badRig.status);
+        assertEquals(400, routes().handle(put("/seed?" + opMode + "&rig=arm-test", "{\"seed\": 1.5}")).status);
+    }
+
+    @Test
+    public void aRunOnARigIsDrawnFromTheSeedForThatRigAndOpModeAndSaysSo() throws Exception {
+        FakeChild child = aChildSpeaking(SimRunStream.PROTOCOL);
+        bench = benchOverAChild(child);
+        assertEquals(200, routes().handle(post("/rigs?name=arm-test", "")).status);
+        assertEquals(200, routes().handle(post("/rigs/arm-test/mechanisms?kind=arm", "")).status);
+        String run = "/run?opmode=" + encode("Count to three") + "&rig=arm-test";
+        assertEquals(
+                200,
+                routes().handle(put("/seed?opmode=" + encode("Count to three") + "&rig=arm-test", "{\"seed\": 7}"))
+                        .status);
+
+        SimBench.Run seeded = await(
+                bench.find(json(routes().handle(post(run, "")).body).get("id").getAsString()));
+        assertEquals(Long.valueOf(7), seeded.seed);
+        assertEquals(7, theRigLineIn(child).get("seed").getAsLong());
+        assertTrue(bench.status(), bench.status().contains("\"seed\":7"));
+
+        assertEquals(
+                200,
+                routes().handle(put("/seed?opmode=" + encode("Count to three") + "&rig=arm-test", "{\"seed\": null}"))
+                        .status);
+        SimBench.Run exact = await(
+                bench.find(json(routes().handle(post(run, "")).body).get("id").getAsString()));
+        assertNull(exact.seed);
+        assertFalse(
+                "the exact rig is a start line with no seed at all",
+                theRigLineIn(child).has("seed"));
+    }
+
+    @Test
     public void aRunOnARigThatIsNotThereOrThatIsRefusedIsNotStartedAndSaysWhy() throws Exception {
         bench = benchOverAChild(aChildSpeaking(SimRunStream.PROTOCOL));
         Files.createDirectories(outputDir().resolve("rigs"));
@@ -936,13 +988,17 @@ public class SimBenchTest {
     }
 
     private static com.google.gson.JsonObject theRigLineIn(FakeChild child) {
+        com.google.gson.JsonObject newest = null;
         for (String told : child.whatItWasTold()) {
             com.google.gson.JsonObject line = json(told);
             if (line.has("rig")) {
-                return line;
+                newest = line;
             }
         }
-        throw new AssertionError("the child was never placed on a rig; it was told " + child.whatItWasTold());
+        if (newest == null) {
+            throw new AssertionError("the child was never placed on a rig; it was told " + child.whatItWasTold());
+        }
+        return newest;
     }
 
     private static boolean aStartLineIsIn(FakeChild child) {

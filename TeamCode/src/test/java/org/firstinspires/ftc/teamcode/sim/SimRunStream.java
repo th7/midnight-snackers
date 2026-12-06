@@ -83,6 +83,12 @@ public final class SimRunStream {
                     + " and cannot run a rig with a roller or a servo; that needs " + SERVO_PROTOCOL;
         }
 
+        public static String cannotRunConditionsOrASeed(int childProtocol) {
+            return "wrong protocol: the simulator speaks " + childProtocol
+                    + " and runs only the exact rig on a steady battery and loop; a rig on a seed or with its"
+                    + " conditions changed needs " + CONDITIONS_PROTOCOL;
+        }
+
         public static String couldNotStartChild() {
             return "could not start the child JVM";
         }
@@ -161,7 +167,7 @@ public final class SimRunStream {
         }
     }
 
-    public static final int PROTOCOL = 17;
+    public static final int PROTOCOL = 18;
 
     public static final int OLDEST_PROTOCOL_READ = 1;
 
@@ -172,6 +178,8 @@ public final class SimRunStream {
     public static final int LIFT_PROTOCOL = 16;
 
     public static final int SERVO_PROTOCOL = 17;
+
+    public static final int CONDITIONS_PROTOCOL = 18;
 
     public static final class WrongProtocol extends RuntimeException {
         public final int childProtocol;
@@ -273,6 +281,21 @@ public final class SimRunStream {
                             + ", which runs an op mode only on the field; running one on a rig needs protocol "
                             + RIG_PROTOCOL
                             + ": the sources are older than the server. Pull develop.");
+        }
+        if (placement instanceof SimDriverStation.Placement.OnARig onARig
+                && protocol < CONDITIONS_PROTOCOL
+                && (onARig.seed() != null || !onARig.rig().conditions().asBuilt())) {
+            return new Handshake(
+                    protocol,
+                    null,
+                    Outcome.cannotRunConditionsOrASeed(protocol),
+                    "the simulator in these sources speaks protocol "
+                            + protocol
+                            + ", which runs only the exact rig on a steady 12 V and 20 ms loop; this run is on a seed"
+                            + " or its rig's conditions are changed, which needs protocol "
+                            + CONDITIONS_PROTOCOL
+                            + ": the sources are older than the server. Pull develop, or run on a blank seed with"
+                            + " the rig's conditions as built.");
         }
         if (placement instanceof SimDriverStation.Placement.OnARig onARig
                 && protocol < SERVO_PROTOCOL
@@ -511,6 +534,8 @@ public final class SimRunStream {
             crservos.add(servo);
         }
         rig.add("crservos", crservos);
+        rig.add("volts", GSON.toJsonTree(onARig.readings().volts()));
+        rig.add("loopS", GSON.toJsonTree(onARig.readings().loopSeconds()));
         rig.add("idled", GSON.toJsonTree(onARig.idled()));
         t.add("rig", rig);
         return t;

@@ -85,4 +85,34 @@ public class StartPosesTest {
         assertEquals(-12, reloaded.get("Square").position.y, 0);
         assertEquals(0.5, reloaded.get("Square").heading.toDouble(), 1e-9);
     }
+
+    @Test
+    public void eachRigHasItsOwnSeedPerOpModeStartingAtOneApartFromTheFieldsAndOutlivingTheStore() {
+        StartPoses starts = new StartPoses(file());
+        starts.putSeed("Square", 5L);
+
+        assertEquals(Long.valueOf(1), starts.rigSeed("Square", "arm-test"));
+        assertEquals(Long.valueOf(7), starts.putRigSeed("Square", "arm-test", 7L));
+        assertNull(starts.putRigSeed("Square", "roller-test", null));
+
+        StartPoses reloaded = new StartPoses(file());
+        assertEquals(Long.valueOf(7), reloaded.rigSeed("Square", "arm-test"));
+        assertNull(reloaded.rigSeed("Square", "roller-test"));
+        assertEquals(Long.valueOf(1), reloaded.rigSeed("Other", "arm-test"));
+        assertEquals(Long.valueOf(5), reloaded.seed("Square"));
+    }
+
+    @Test
+    public void aStoreFromBeforeRigSeedsIsReadWithEveryRigOnSeedOne() {
+        InMemoryStore store = new InMemoryStore()
+                .with(
+                        file(),
+                        "{\"Square\":{\"x\":1,\"y\":2,\"heading\":0,\"seed\":5}}"
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        StartPoses starts = new StartPoses(file(), store);
+
+        assertEquals(Long.valueOf(5), starts.seed("Square"));
+        assertEquals(Long.valueOf(1), starts.rigSeed("Square", "arm-test"));
+    }
 }

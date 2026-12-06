@@ -458,6 +458,64 @@ public class SimRunStreamTest {
     }
 
     @Test
+    public void aTickOnARigCarriesTheBatteryVoltageAndTheLoopPeriod() {
+        Heard heard = new Heard();
+        SimRecording.Tick onARig = SimRecording.Tick.at(0.5, new Pose2d(0, 0, 0), "", new double[0], List.of())
+                .onARig(
+                        new RigWorld.Readings(
+                                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), 11.23456, 0.0234567),
+                        List.of())
+                .tick();
+
+        SimRunStream.accept(SimRunStream.tick(onARig), heard);
+
+        JsonObject rig = heard.ticks.get(0).getAsJsonObject("rig");
+        assertEquals(11.235, rig.get("volts").getAsDouble(), 0);
+        assertEquals(0.023, rig.get("loopS").getAsDouble(), 0);
+    }
+
+    @Test
+    public void aChildThatRunsARigsConditionsAndSeedSpeaksProtocolEighteen() {
+        assertEquals(18, SimRunStream.CONDITIONS_PROTOCOL);
+        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.CONDITIONS_PROTOCOL);
+    }
+
+    @Test
+    public void
+            aChildFromBeforeConditionsIsRefusedARigOnASeedOrWithItsConditionsChangedButStillRunsTheExactRigAsBuilt() {
+        int older = SimRunStream.CONDITIONS_PROTOCOL - 1;
+        SimDriverStation.Placement.OnARig seeded = new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of("arm-test")), SimRigTest.rigStartingAt(-30), 7L);
+        SimDriverStation.Placement.OnARig stiff = new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of("arm-test")), SimRigTest.stiffStartingAt(-30));
+
+        SimRunStream.Handshake onASeed = SimRunStream.handshake(SimRunStream.helloOf(older), seeded);
+        SimRunStream.Handshake withConditions = SimRunStream.handshake(SimRunStream.helloOf(older), stiff);
+        SimRunStream.Handshake exact = SimRunStream.handshake(SimRunStream.helloOf(older), ON_ARM_TEST);
+
+        assertEquals(SimRunStream.Outcome.cannotRunConditionsOrASeed(older), onASeed.outcome);
+        assertEquals(SimRunStream.Outcome.cannotRunConditionsOrASeed(older), withConditions.outcome);
+        assertTrue(onASeed.outcome, onASeed.outcome.startsWith("wrong protocol"));
+        assertTrue(onASeed.message, onASeed.message.contains("protocol " + SimRunStream.CONDITIONS_PROTOCOL));
+        assertTrue(onASeed.message, onASeed.message.contains("Pull develop"));
+        assertNull("a refused run is sent nothing", onASeed.startLine);
+        assertFalse(exact.message, exact.refused());
+    }
+
+    @Test
+    public void aChildOfThisVersionIsToldTheSeedItsRigIsDrawnFrom() {
+        SimDriverStation.Placement.OnARig seeded = new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of("arm-test")), SimRigTest.rigStartingAt(-30), 7L);
+
+        SimRunStream.Handshake handshake = SimRunStream.handshake(SimRunStream.hello(), seeded);
+        SimDriverStation heard = new SimDriverStation();
+        heard.accept(handshake.startLine);
+
+        assertEquals(7, handshake.startLine.get("seed").getAsLong());
+        assertEquals(seeded, heard.awaitPlacement().get());
+    }
+
+    @Test
     public void aTickOnARigCarriesEachRollerServoAndContinuousServoAsItReads() {
         Heard heard = new Heard();
         SimRecording.Tick onARig = SimRecording.Tick.at(0.5, new Pose2d(0, 0, 0), "", new double[0], List.of())
@@ -494,7 +552,7 @@ public class SimRunStreamTest {
                 "{\"arms\":[],\"lifts\":[],\"switches\":[],\"rollers\":[{\"name\":\"roller\",\"motor\":\"roller\","
                         + "\"deg\":-12.346,\"rpm\":1199.988,\"power\":1.0,\"amps\":0.0,\"busy\":false}],\"servos\":[{\"name\":\"wrist\","
                         + "\"servo\":\"wrist\",\"commandedDeg\":0.0,\"deg\":-29.988}],\"crservos\":[{\"name\":\"spinner\","
-                        + "\"servo\":\"spinner\",\"us\":2400.0,\"rpm\":90.0,\"deg\":123.457}],\"idled\":[]}",
+                        + "\"servo\":\"spinner\",\"us\":2400.0,\"rpm\":90.0,\"deg\":123.457}],\"volts\":12.0,\"loopS\":0.02,\"idled\":[]}",
                 heard.ticks.get(0).getAsJsonObject("rig").toString());
     }
 
@@ -528,7 +586,7 @@ public class SimRunStreamTest {
                 "{\"arms\":[],\"lifts\":[{\"name\":\"lift\",\"motor\":\"lift\",\"m\":0.123,\"mPerS\":-0.057,"
                         + "\"power\":-0.5,\"amps\":1.5,\"stop\":\"none\",\"busy\":true}],\"switches\":[{\"name\":\"liftDown\","
                         + "\"mechanism\":\"lift\",\"at\":\"lower\",\"pressed\":false}],\"rollers\":[],\"servos\":[],"
-                        + "\"crservos\":[],\"idled\":[]}",
+                        + "\"crservos\":[],\"volts\":12.0,\"loopS\":0.02,\"idled\":[]}",
                 heard.ticks.get(0).getAsJsonObject("rig").toString());
     }
 
@@ -561,7 +619,7 @@ public class SimRunStreamTest {
         assertEquals(
                 "{\"arms\":[{\"name\":\"arm\",\"motor\":\"arm\",\"deg\":12.346,\"degPerS\":-45.679,"
                         + "\"power\":0.5,\"amps\":3.21,\"stop\":\"none\",\"busy\":true}],\"lifts\":[],\"switches\":[],"
-                        + "\"rollers\":[],\"servos\":[],\"crservos\":[],\"idled\":[\"DcMotorEx leftFront\"]}",
+                        + "\"rollers\":[],\"servos\":[],\"crservos\":[],\"volts\":12.0,\"loopS\":0.02,\"idled\":[\"DcMotorEx leftFront\"]}",
                 tick.getAsJsonObject("rig").toString());
     }
 
