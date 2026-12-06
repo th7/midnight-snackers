@@ -57,6 +57,11 @@
   .tile .disc { fill: var(--travel); stroke: var(--stopline); stroke-width: 2; }
   .tile .marker { stroke: var(--arm); stroke-width: 5; stroke-linecap: round; }
   .tile .horn { stroke: var(--arm); stroke-width: 9; stroke-linecap: round; }
+  .tile .tilegrid { stroke: var(--grid); stroke-width: 1; }
+  .tile .trail { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
+  .tile .chassis { fill: var(--travel); stroke: var(--arm); stroke-width: 2; }
+  .tile .wheel { fill: var(--pivot); }
+  .tile .front { fill: var(--arm); stroke: none; }
   .tile .commanded { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
   .controls { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
   button, select { font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
@@ -170,6 +175,21 @@
       ]
     }
   };
+  const DRIVETRAIN = {
+    readings: 'drivetrains',
+    tile: drivetrainTile,
+    plots: [
+      { key: 'x', label: 'Forward of its start', unit: 'm', digits: 3 },
+      { key: 'y', label: 'Left of its start', unit: 'm', digits: 3 },
+      { key: 'headingDeg', label: 'Heading', unit: '°', digits: 1 },
+      { key: 'forward', label: 'Forward velocity', unit: 'm/s', digits: 3 },
+      { key: 'left', label: 'Leftward velocity', unit: 'm/s', digits: 3 },
+      { key: 'degPerS', label: 'Turn rate', unit: '°/s', digits: 1 }
+    ]
+  };
+  KINDS.mecanum = DRIVETRAIN;
+  KINDS.tank = DRIVETRAIN;
+  const DRIVE_SLOTS = ['left_front', 'right_front', 'left_back', 'right_back', 'left', 'left_second', 'right', 'right_second'];
   const STOP_LEVEL = { lower: -1, none: 0, upper: 1 };
   const SVG = 'http://www.w3.org/2000/svg';
   const counted = {};
@@ -180,8 +200,10 @@
     const switches = [['lower', spec.lower_switch], ['upper', spec.upper_switch]]
       .filter(([, name]) => name)
       .map(([stop, name]) => ({ name, stop }));
-    const runsOn = !spec.motor ? null : spec.runs_on === 'fitted' ? 'fitted' : 'physical';
-    return { spec, kind, at, switches, runsOn };
+    const drives = kind === DRIVETRAIN;
+    const runsOn = !spec.motor || drives ? null : spec.runs_on === 'fitted' ? 'fitted' : 'physical';
+    const motors = drives ? DRIVE_SLOTS.filter((slot) => spec[slot]).map((slot) => ({ slot, name: spec[slot] })) : [];
+    return { spec, kind, at, switches, runsOn, motors };
   });
 
   const el = (id) => document.getElementById(id);
@@ -416,6 +438,62 @@
     return { figure, caption, marks: [], draw };
   }
 
+  const FLOOR_SCALE = 80;
+  const FLOOR_SPACING = 0.5;
+
+  function drivetrainTile(mover) {
+    const drivetrain = mover.spec;
+    const figure = document.createElement('figure');
+    figure.className = 'tile';
+    figure.style.margin = '0';
+    figure.dataset.drivetrain = drivetrain.name;
+    const svg = svgOf('svg', { viewBox: '-110 -110 220 220', role: 'img', 'aria-label': drivetrain.kind + ' drivetrain ' + drivetrain.name + ' seen from above' }, figure);
+    const grid = svgOf('g', {}, svg);
+    const trail = svgOf('polyline', { class: 'trail', points: '' }, svg);
+    const body = svgOf('g', {}, svg);
+    const across = drivetrain.track_width_m * FLOOR_SCALE;
+    const along = drivetrain.wheelbase_m * FLOOR_SCALE;
+    svgOf('rect', { class: 'chassis', x: -across / 2, y: -along / 2, width: across, height: along, rx: 2 }, body);
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      svgOf('rect', { class: 'wheel', x: sx * across / 2 - 3, y: sy * along / 2 - 6, width: 6, height: 12, rx: 1.5 }, body);
+    }
+    svgOf('polygon', { class: 'front', points: `0,${-along / 2 + 3} ${-across / 4},${-along / 2 + 16} ${across / 4},${-along / 2 + 16}` }, body);
+    const caption = document.createElement('figcaption');
+    caption.className = 'sub mono';
+    figure.appendChild(caption);
+    const onScreen = (fromX, fromY, x, y) => [-(y - fromY) * FLOOR_SCALE, -(x - fromX) * FLOOR_SCALE];
+    const draw = (reading) => {
+      const x = reading ? reading.x : 0;
+      const y = reading ? reading.y : 0;
+      const heading = reading ? reading.headingDeg : 0;
+      grid.replaceChildren();
+      const reach = 110 / FLOOR_SCALE + FLOOR_SPACING;
+      for (let k = Math.ceil((x - reach) / FLOOR_SPACING); k * FLOOR_SPACING <= x + reach; k++) {
+        const across_ = -(k * FLOOR_SPACING - x) * FLOOR_SCALE;
+        svgOf('line', { class: 'tilegrid', x1: -110, x2: 110, y1: across_.toFixed(1), y2: across_.toFixed(1) }, grid);
+      }
+      for (let k = Math.ceil((y - reach) / FLOOR_SPACING); k * FLOOR_SPACING <= y + reach; k++) {
+        const along_ = -(k * FLOOR_SPACING - y) * FLOOR_SCALE;
+        svgOf('line', { class: 'tilegrid', y1: -110, y2: 110, x1: along_.toFixed(1), x2: along_.toFixed(1) }, grid);
+      }
+      const points = [];
+      for (let i = 0; i <= index; i++) {
+        const past = readingAt(i, mover);
+        if (!past) continue;
+        const [px, py] = onScreen(x, y, past.x, past.y);
+        points.push(px.toFixed(1) + ',' + py.toFixed(1));
+      }
+      trail.setAttribute('points', points.join(' '));
+      trail.dataset.points = String(points.length);
+      body.setAttribute('transform', 'rotate(' + (-heading).toFixed(2) + ')');
+      figure.dataset.x = String(x);
+      figure.dataset.y = String(y);
+      figure.dataset.heading = String(heading);
+      return drivetrain.name + ': ' + fixed(x, 2) + ' m forward, ' + fixed(y, 2) + ' m left, heading ' + fixed(heading, 1) + '°';
+    };
+    return { figure, caption, marks: [], draw };
+  }
+
   const tiles = movers.map((mover) => {
     const tile = mover.kind.tile(mover);
     if (mover.runsOn) tile.figure.dataset.runsOn = mover.runsOn;
@@ -468,6 +546,14 @@
       readouts.push({ ...plot, value: readoutRow(plot.key, plot.key === 'stop' ? 'At a stop' : plot.label) });
       plots.push(plotBox(plot));
     }
+    for (const motor of mover ? mover.motors : []) {
+      for (const part of [POWER, CURRENT]) {
+        const plot = { ...part, key: 'motor-' + motor.name + '-' + part.key, motor: motor.slot, part: part.key,
+                       label: motor.name + ' ' + part.label.toLowerCase() };
+        readouts.push({ ...plot, value: readoutRow(plot.key, plot.label) });
+        plots.push(plotBox(plot));
+      }
+    }
     for (const one of mover ? mover.switches : []) {
       const key = 'switch-' + one.name;
       const label = 'Switch ' + one.name + ' at the ' + one.stop + ' stop';
@@ -488,6 +574,10 @@
     }
     const reading = readingAt(i, movers[chosen]);
     if (!reading) return null;
+    if (plot.motor) {
+      const motor = (reading.motors || []).find((one) => one.slot === plot.motor);
+      return motor ? motor[plot.part] : null;
+    }
     if (plot.key === 'stop') return STOP_LEVEL[reading.stop];
     if (plot.key === 'busy') return reading.busy ? 1 : 0;
     return reading[plot.key];
@@ -507,7 +597,7 @@
     let high = present.length ? Math.max(...present) : 1;
     if (plot.key === 'stop') { low = -1; high = 1; }
     if (plot.switch || plot.key === 'busy') { low = 0; high = 1; }
-    if (plot.key === 'power') { low = Math.min(low, -1); high = Math.max(high, 1); }
+    if (plot.key === 'power' || plot.part === 'power') { low = Math.min(low, -1); high = Math.max(high, 1); }
     if (!plot.free && low > 0) low = 0;
     if (!plot.free && high < 0) high = 0;
     if (high - low < 1e-9) { high = low + 1; }
@@ -573,6 +663,9 @@
       } else if (row.switch) {
         const one = switchAt(index, row.switch);
         row.value.textContent = one ? (one.pressed ? 'Pressed' : 'Open') : '—';
+      } else if (row.motor) {
+        const value = valueOf(index, row);
+        row.value.textContent = value === null ? '—' : fixed(value, row.digits) + (row.unit ? ' ' + row.unit : '');
       } else if (row.key === 'stop') {
         row.value.textContent = reading ? (reading.stop === 'none' ? 'No' : 'Its ' + reading.stop + ' stop') : '—';
       } else if (row.key === 'busy') {

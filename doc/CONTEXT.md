@@ -2427,11 +2427,13 @@ and each lift drawn from the side between its stops, the lift's carriage on its
 travel, with each **limit switch** marked on its tile and lit while pressed; each
 roller and continuous servo drawn face on as a disc with a marker turning, and each
 positional servo as a horn at its angle on its travel, a dashed line at the angle
-asked; plots over the run of the chosen mechanism's angle and angular velocity, or
+asked; a **drivetrain** drawn from above on its **endless floor**, the floor's grid
+passing under it and a trail behind it; plots over the run of the chosen mechanism's angle and angular velocity, or
 height and velocity, its power, current, whether it is at a stop and whether its
 motor is busy, and of each of its switches pressed or open; a roller's speed,
 power, current and busy; a positional servo's commanded and actual angle; a
-continuous servo's pulse and speed; the battery's voltage and the loop's period
+continuous servo's pulse and speed; a drivetrain's pose, velocity and turn rate
+and each of its motors' power and current; the battery's voltage and the loop's period
 over the run, whichever mechanism is chosen; the tile of each motorized mechanism
 saying whether it runs on physical or fitted values, its plots the same either way;
 whether the run is on the exact rig or

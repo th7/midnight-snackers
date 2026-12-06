@@ -713,6 +713,44 @@ public class SimRigTest {
         }
     }
 
+    static final class DrivesStrafesAndTurns extends OpMode {
+        DcMotorEx leftFront;
+        DcMotorEx rightFront;
+        DcMotorEx leftBack;
+        DcMotorEx rightBack;
+
+        @Override
+        public void init() {
+            leftFront = hardwareMap.get(DcMotorEx.class, "leftFront");
+            rightFront = hardwareMap.get(DcMotorEx.class, "rightFront");
+            leftBack = hardwareMap.get(DcMotorEx.class, "leftBack");
+            rightBack = hardwareMap.get(DcMotorEx.class, "rightBack");
+            hardwareMap.get(DcMotorEx.class, "lift");
+        }
+
+        int loops;
+
+        @Override
+        public void loop() {
+            double p = 0.5;
+            loops++;
+            if (loops <= 50) {
+                drive(-p, -p, p, p);
+            } else if (loops <= 100) {
+                drive(p, -p, p, -p);
+            } else {
+                drive(p, -p, -p, p);
+            }
+        }
+
+        private void drive(double lf, double rf, double lb, double rb) {
+            leftFront.setPower(lf);
+            rightFront.setPower(rf);
+            leftBack.setPower(lb);
+            rightBack.setPower(rb);
+        }
+    }
+
     private static SimRecording.Where.OnARig onARig(SimRecording.Tick tick) {
         return (SimRecording.Where.OnARig) tick.where;
     }

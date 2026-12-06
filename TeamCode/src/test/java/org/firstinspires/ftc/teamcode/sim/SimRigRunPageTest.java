@@ -106,6 +106,11 @@ public class SimRigRunPageTest {
                 new SimRigTest.SpinsSlewsAndTurns(),
                 new SimDriverStation.Placement.OnARig(
                         Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.aRollerAWristAndASpinner(), 7L));
+        SimRecording driven = ranOnARig(
+                "Mecanum driven, strafed and turned",
+                new SimRigTest.DrivesStrafesAndTurns(),
+                new SimDriverStation.Placement.OnARig(
+                        Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.aMecanumWithAnImuAndDeadWheels()));
         SimRecording starting = new SimRecording("Arm half up", SimCatalog.TELEOP);
         starting.madeOn(raised.madeOn());
         starting.onARig(armTestStartingAt(-30));
@@ -138,6 +143,7 @@ public class SimRigRunPageTest {
         answers.add("spun", recordingIn(SimReplayPage.written(spun)));
         answers.add("fitted", recordingIn(SimReplayPage.written(fitted)));
         answers.add("drawn", recordingIn(SimReplayPage.written(drawn)));
+        answers.add("driven", recordingIn(SimReplayPage.written(driven)));
         return new GsonBuilder().serializeNulls().create().toJson(answers);
     }
 
@@ -230,6 +236,40 @@ public class SimRigRunPageTest {
         assertTrue(volts.indexOf(least) + " of " + volts.size(), volts.indexOf(least) < 10);
         assertTrue(loops.toString(), loops.size() > 8);
         assertTrue(loops.toString(), loops.stream().anyMatch(loop -> loop >= 0.08));
+    }
+
+    @Test
+    public void aMecanumDrivenForwardThenStrafedLeftThenTurnedLeftEndsAheadToTheLeftAndTurnedInItsRunsPage()
+            throws IOException {
+        JsonObject driven = new Gson()
+                .fromJson(whatTheBenchAnswersTheRun(), JsonObject.class)
+                .getAsJsonObject("driven");
+
+        JsonObject forward = drivetrainAt(driven, 50);
+        JsonObject strafed = drivetrainAt(driven, 100);
+        JsonObject turned = drivetrainAt(driven, driven.getAsJsonArray("ticks").size() - 1);
+        assertTrue(forward.toString(), forward.get("x").getAsDouble() > 0.3);
+        assertEquals(forward.toString(), 0, forward.get("y").getAsDouble(), 0.02);
+        assertTrue(strafed.toString(), strafed.get("y").getAsDouble() > 0.2);
+        assertTrue(turned.toString(), turned.get("headingDeg").getAsDouble() > 30);
+        assertEquals(4, turned.getAsJsonArray("motors").size());
+        StringBuilder idled = new StringBuilder();
+        for (JsonElement tick : driven.getAsJsonArray("ticks")) {
+            JsonElement each = tick.getAsJsonObject().getAsJsonObject("rig").get("idled");
+            idled.append(each == null ? "" : each.toString());
+        }
+        assertTrue(idled.toString(), idled.toString().contains("lift"));
+    }
+
+    private static JsonObject drivetrainAt(JsonObject recording, int tick) {
+        return recording
+                .getAsJsonArray("ticks")
+                .get(tick)
+                .getAsJsonObject()
+                .getAsJsonObject("rig")
+                .getAsJsonArray("drivetrains")
+                .get(0)
+                .getAsJsonObject();
     }
 
     @Test

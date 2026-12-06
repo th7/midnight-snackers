@@ -135,6 +135,10 @@ function serve() {
       served200(response, ANSWERED.drawn);
       return;
     }
+    if (asking === 'GET /replays/driven') {
+      served200(response, ANSWERED.driven);
+      return;
+    }
     if (asking === 'GET /replays/to-position') {
       served200(response, ANSWERED.toPosition);
       return;
@@ -440,6 +444,53 @@ async function theTileSaysWhichModelEachMotorizedMechanismRunsOnAndThePlotsAreTh
   return threw;
 }
 
+const drivetrainSays = (frame) => frame.locator('#rig-tile figure[data-drivetrain="drivetrain"]').evaluate((tile) => {
+  const trail = tile.querySelector('.trail');
+  return {
+    x: Number(tile.dataset.x),
+    y: Number(tile.dataset.y),
+    heading: Number(tile.dataset.heading),
+    trail: trail ? Number(trail.dataset.points) : 0,
+    caption: tile.querySelector('figcaption').textContent
+  };
+}).catch(() => ({ x: NaN, y: NaN, heading: NaN, trail: 0, caption: 'no drivetrain tile' }));
+
+async function theReplayShowsAMecanumDriveForwardStrafeLeftAndTurnLeftLeavingATrail(browser, base) {
+  const { page, threw } = await opened(browser, base, '/replays/driven');
+  const ticks = ANSWERED.driven.ticks;
+  const last = ticks.length - 1;
+  await page.evaluate(() => window.rigRun.show(0));
+  const start = await drivetrainSays(page);
+  check(start.x === 0 && start.y === 0 && start.heading === 0 && start.trail === 1,
+        `the mecanum begins at (${start.x}, ${start.y}) heading ${start.heading}° with ${start.trail} trail points`);
+  await page.evaluate(() => window.rigRun.show(50));
+  const ahead = await drivetrainSays(page);
+  check(ahead.x > 0.5 && Math.abs(ahead.y) < 0.02 && ahead.trail === 51,
+        `driven forward a second the mecanum is at (${ahead.x}, ${ahead.y}) with ${ahead.trail} trail points, not over 0.5 m ahead with 51`);
+  check(ahead.caption.includes('0.54 m forward'), `driven forward its tile says "${ahead.caption}"`);
+  await page.evaluate(() => window.rigRun.show(100));
+  const strafed = await drivetrainSays(page);
+  check(strafed.y > 0.5 && strafed.heading === 0, `strafed left a second it is ${strafed.y} m left heading ${strafed.heading}°`);
+  await page.evaluate((i) => window.rigRun.show(i), last);
+  const turned = await drivetrainSays(page);
+  check(turned.heading > 90 && turned.trail === ticks.length,
+        `turned left a second it heads ${turned.heading}° with ${turned.trail} trail points, not over 90° with ${ticks.length}`);
+  const heading = await readout(page, 'headingDeg');
+  const rate = await readout(page, 'degPerS');
+  check(heading === '93.4 °' && rate === '103.7 °/s', `turning it reads ${heading} at ${rate}, not 93.4 ° at 103.7 °/s`);
+  const powers = [];
+  for (const motor of ['leftFront', 'rightFront', 'leftBack', 'rightBack']) {
+    powers.push(await readout(page, `motor-${motor}-power`).catch(() => 'none'));
+  }
+  check(powers.join('|') === '0.50|-0.50|-0.50|0.50', `turning left its motors read ${powers.join(', ')}, not 0.50, -0.50, -0.50, 0.50`);
+  await plotted(page, ['x', 'y', 'headingDeg', 'forward', 'left', 'degPerS',
+    'motor-leftFront-power', 'motor-leftFront-amps', 'motor-rightBack-power', 'motor-rightBack-amps'], ticks.length, 'mecanum');
+  const idled = await page.locator('#idle-list li').allTextContents();
+  check(idled.join('|') === 'DcMotorEx lift', `the devices listed idle are ${JSON.stringify(idled)}`);
+  await page.close();
+  return threw;
+}
+
 async function theReplayShowsTheBatteryAndTheLoopOfTheExactRigSteady(browser, base) {
   const { page, threw } = await opened(browser, base, '/replays/raised');
   const where = await page.locator('#where').textContent();
@@ -487,7 +538,7 @@ async function theReplayOnSeedSevenShowsTheBatteryDipAndRecoverAsTheRollerComesU
 }
 
 async function theRunPageFitsAPhone(browser, base) {
-  for (const at of ['/replays/raised', '/replays/lowered', '/replays/spun', '/replays/fitted', '/replays/drawn']) {
+  for (const at of ['/replays/raised', '/replays/lowered', '/replays/spun', '/replays/fitted', '/replays/drawn', '/replays/driven']) {
     const { page, threw } = await opened(browser, base, at, PHONE);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     check(wide <= 0, `on a phone ${at} scrolls ${wide}px sideways`);
@@ -513,6 +564,7 @@ async function main() {
     threw.push(...await theReplayShowsAnArmRunToAPositionBusyUntilItSettlesThere(browser, base));
     threw.push(...await theReplayShowsTheRollerSpinUpTheWristSlewLevelAndTheSpinnerTurn(browser, base));
     threw.push(...await theTileSaysWhichModelEachMotorizedMechanismRunsOnAndThePlotsAreTheSameEitherWay(browser, base));
+    threw.push(...await theReplayShowsAMecanumDriveForwardStrafeLeftAndTurnLeftLeavingATrail(browser, base));
     threw.push(...await theReplayShowsTheBatteryAndTheLoopOfTheExactRigSteady(browser, base));
     threw.push(...await theReplayOnSeedSevenShowsTheBatteryDipAndRecoverAsTheRollerComesUpToSpeedOnAVaryingLoop(browser, base));
     threw.push(...await theRunPageFitsAPhone(browser, base));
@@ -545,6 +597,7 @@ async function main() {
       + ' slewing its horn from -90° to level at 0° and a spinner turning at 90 rpm on a 2400 µs pulse, each plotted;'
       + ' it plots the battery and the loop steady at 12.00 V and 20 ms on the exact rig, and on seed 7 the battery'
       + ' dipping as the roller spins up and recovering as it comes up to speed on a loop that varies with a hiccup;'
+      + ' it draws a mecanum from above driving forward, strafing left and turning left, leaving a trail, with its pose, velocity and each motor\'s power and current plotted and lift listed idle;'
       + ' and the run page fits a phone.');
 }
 
