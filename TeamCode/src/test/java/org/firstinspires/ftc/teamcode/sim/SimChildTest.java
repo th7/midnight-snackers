@@ -194,7 +194,7 @@ public class SimChildTest {
         Writer in = new OutputStreamWriter(child.getOutputStream(), StandardCharsets.UTF_8);
         in.write(new Gson()
                         .toJson(SimDriverStation.startLine(new SimDriverStation.Placement.OnARig(
-                                Valid.value(RigName.of("arm-test")), SimRigTest.rigStartingAt(-30))))
+                                Valid.value(RigName.of("arm-test")), SimRigTest.stiffStartingAt(-30))))
                 + "\n");
         in.flush();
 

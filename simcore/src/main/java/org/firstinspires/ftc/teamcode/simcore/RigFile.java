@@ -11,7 +11,9 @@ import java.util.Set;
 import java.util.function.ToDoubleFunction;
 
 public final class RigFile {
-    public static final int FORMAT = 3;
+    public static final int FORMAT = 4;
+    public static final int CONDITIONS_FORMAT = 4;
+    public static final int SERVOS_FORMAT = 3;
     public static final int LIFTS_FORMAT = 2;
     public static final int ARMS_ONLY_FORMAT = 1;
     public static final String KIND = "kind";
@@ -22,6 +24,7 @@ public final class RigFile {
     public static final String DIRECTION = "direction";
     public static final String LOWER_SWITCH = "lower_switch";
     public static final String UPPER_SWITCH = "upper_switch";
+    public static final String VOLTAGE_SENSOR = "voltage_sensor";
 
     public record Entry(Map<String, String> texts, Map<String, Double> numbers) {}
 
@@ -47,10 +50,65 @@ public final class RigFile {
                         || !mechanism.switches().each().isEmpty();
                 format = StrictMath.max(format, liftOrSwitch ? LIFTS_FORMAT : ARMS_ONLY_FORMAT);
             } else {
-                format = FORMAT;
+                format = StrictMath.max(format, SERVOS_FORMAT);
             }
         }
-        return format;
+        return rig.conditions().asBuilt() ? format : CONDITIONS_FORMAT;
+    }
+
+    public static Optional<Entry> conditions(Rig rig) {
+        RigConditions conditions = rig.conditions();
+        if (conditions.asBuilt()) {
+            return Optional.empty();
+        }
+        Map<String, String> texts = new LinkedHashMap<>();
+        texts.put(VOLTAGE_SENSOR, conditions.voltageSensor().name());
+        return Optional.of(entry(texts, RigCondition.values(), value -> conditions.value(value)));
+    }
+
+    public static Checked<Rig> read(double format, Entry conditions, List<Entry> entries) {
+        return read(format, entries)
+                .then(rig -> conditionsOf(conditions)
+                        .fold(Checked::ok, rule -> Checked.<RigConditions>rejected("conditions: " + rule))
+                        .then(read -> rig.withConditions(read)));
+    }
+
+    private static Checked<RigConditions> conditionsOf(Entry entry) {
+        for (String key : entry.texts().keySet()) {
+            if (!key.equals(VOLTAGE_SENSOR) && !conditionNamed(key)) {
+                return Checked.rejected("a rig's conditions have no " + key);
+            }
+        }
+        for (String key : entry.numbers().keySet()) {
+            if (key.equals(VOLTAGE_SENSOR)) {
+                return Checked.rejected(
+                        "a rig's " + key + " is text, not " + entry.numbers().get(key));
+            }
+            if (!conditionNamed(key)) {
+                return Checked.rejected("a rig's conditions have no " + key);
+            }
+        }
+        Map<RigCondition, Double> values = new EnumMap<>(RigCondition.class);
+        for (RigCondition condition : RigCondition.values()) {
+            String text = entry.texts().get(condition.asked());
+            if (text != null) {
+                return Checked.rejected("a rig's " + condition.asked() + " is a number, not '" + text + "'");
+            }
+            values.put(condition, entry.numbers().getOrDefault(condition.asked(), condition.byDefault()));
+        }
+        String sensor = entry.texts().get(VOLTAGE_SENSOR);
+        Checked<DeviceName> named = sensor == null ? Checked.ok(DeviceName.controlHub()) : DeviceName.of(sensor);
+        return named.fold(
+                name -> RigConditions.of(values, name), rule -> Checked.rejected(VOLTAGE_SENSOR + ": " + rule));
+    }
+
+    private static boolean conditionNamed(String key) {
+        for (RigCondition condition : RigCondition.values()) {
+            if (condition.asked().equals(key)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static Checked<Rig> read(double format, List<Entry> entries) {

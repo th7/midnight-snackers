@@ -9,6 +9,7 @@ import java.util.Set;
 
 public final class Rig {
     private final List<Mechanism> mechanisms;
+    private final RigConditions conditions;
 
     public enum DeviceKind {
         MOTOR,
@@ -109,11 +110,16 @@ public final class Rig {
         }
     }
 
-    private Rig(List<Mechanism> mechanisms) {
+    private Rig(List<Mechanism> mechanisms, RigConditions conditions) {
         this.mechanisms = mechanisms;
+        this.conditions = conditions;
     }
 
     public static Checked<Rig> of(List<Mechanism> mechanisms) {
+        return of(mechanisms, RigConditions.defaults());
+    }
+
+    public static Checked<Rig> of(List<Mechanism> mechanisms, RigConditions conditions) {
         Set<MechanismName> names = new HashSet<>();
         Map<DeviceName, MechanismName> devices = new HashMap<>();
         for (Mechanism mechanism : mechanisms) {
@@ -128,11 +134,24 @@ public final class Rig {
                 }
             }
         }
-        return Checked.ok(new Rig(List.copyOf(mechanisms)));
+        MechanismName sharing = devices.get(conditions.voltageSensor());
+        if (sharing != null) {
+            return Checked.rejected("two devices are named '" + conditions.voltageSensor() + "', in " + sharing
+                    + " and in the rig's voltage sensor");
+        }
+        return Checked.ok(new Rig(List.copyOf(mechanisms), conditions));
     }
 
     public List<Mechanism> mechanisms() {
         return mechanisms;
+    }
+
+    public RigConditions conditions() {
+        return conditions;
+    }
+
+    public Checked<Rig> withConditions(RigConditions changed) {
+        return of(mechanisms, changed);
     }
 
     public List<Device> devices() {
@@ -151,6 +170,7 @@ public final class Rig {
         for (Device device : devices()) {
             taken.add(device.name().name());
         }
+        taken.add(conditions.voltageSensor().name());
         String name = kind.asked();
         int number = 1;
         while (taken.contains(name) && number <= taken.size()) {
@@ -197,22 +217,22 @@ public final class Rig {
         return added.then(mechanism -> {
             List<Mechanism> more = new ArrayList<>(mechanisms);
             more.add(mechanism);
-            return Rig.of(more);
+            return Rig.of(more, conditions);
         });
     }
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof Rig that && mechanisms.equals(that.mechanisms);
+        return other instanceof Rig that && mechanisms.equals(that.mechanisms) && conditions.equals(that.conditions);
     }
 
     @Override
     public int hashCode() {
-        return mechanisms.hashCode();
+        return mechanisms.hashCode() * 31 + conditions.hashCode();
     }
 
     @Override
     public String toString() {
-        return "a rig of " + mechanisms;
+        return "a rig of " + mechanisms + (conditions.asBuilt() ? "" : " in " + conditions);
     }
 }

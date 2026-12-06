@@ -43,8 +43,6 @@ import org.firstinspires.ftc.teamcode.simcore.ServoSignal;
 import org.firstinspires.ftc.teamcode.simcore.ZeroPower;
 
 public final class SimRig implements SimWorld {
-    static final String BATTERY = "Control Hub";
-
     private final Consumer<String> said;
     private final IdlingHardwareMap hardwareMap = new IdlingHardwareMap();
     private final Map<DeviceName, FakeDcMotorEx> motors = new LinkedHashMap<>();
@@ -52,7 +50,7 @@ public final class SimRig implements SimWorld {
     private final Map<DeviceName, FakeTouchSensor> switches = new HashMap<>();
     private final FakeServoController servoController = new FakeServoController();
     private final Map<DeviceName, Integer> servoPorts = new HashMap<>();
-    private final FakeVoltageSensor battery = new FakeVoltageSensor(RigWorld.BATTERY_VOLTS);
+    private final FakeVoltageSensor battery;
     private final FakeDashboard dashboard = new FakeDashboard();
     private final List<String> idledSinceTheLastTick = new ArrayList<>();
     private final SimDriverStation.Placement.OnARig placed;
@@ -63,6 +61,7 @@ public final class SimRig implements SimWorld {
         this.said = said;
         this.placed = placed;
         this.world = RigWorld.of(placed.rig());
+        this.battery = new FakeVoltageSensor(world.volts());
         for (Rig.Mechanism mechanism : placed.rig().mechanisms()) {
             for (Rig.Motor turning : mechanism.motors()) {
                 FakeDcMotorEx motor =
@@ -91,7 +90,7 @@ public final class SimRig implements SimWorld {
                 }
             }
         }
-        hardwareMap.voltageSensor.put(BATTERY, battery);
+        hardwareMap.voltageSensor.put(placed.rig().conditions().voltageSensor().name(), battery);
         readTheSensors();
     }
 
@@ -115,7 +114,7 @@ public final class SimRig implements SimWorld {
 
     @Override
     public double nextLoopSeconds() {
-        return SimRunner.LOOP_SECONDS;
+        return world.loop().value();
     }
 
     @Override
@@ -174,6 +173,7 @@ public final class SimRig implements SimWorld {
     }
 
     private void readTheSensors() {
+        battery.voltage = world.volts();
         for (RigWorld.SwitchReading reading : world.switches()) {
             FakeTouchSensor sensor = switches.get(reading.name());
             if (sensor != null) {

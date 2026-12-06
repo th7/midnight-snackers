@@ -1,12 +1,14 @@
 package org.firstinspires.ftc.teamcode.simcore;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 public final class RigWorld {
-    public static final double BATTERY_VOLTS = 12;
     public static final double LONGEST_PORT_STEP_SECONDS = 0.005;
     private static final int MOST_PORT_STEPS = 10000;
 
@@ -50,13 +52,17 @@ public final class RigWorld {
     public record ContinuousServoReading(
             MechanismName name, DeviceName servo, double pulse, double rpm, double degrees) {}
 
+    public record Strayed(MechanismName name, Stray stray) {}
+
     public record Readings(
             List<ArmReading> arms,
             List<LiftReading> lifts,
             List<SwitchReading> switches,
             List<RollerReading> rollers,
             List<ServoReading> servos,
-            List<ContinuousServoReading> continuousServos) {
+            List<ContinuousServoReading> continuousServos,
+            double volts,
+            double loopSeconds) {
         public Readings {
             arms = List.copyOf(arms);
             lifts = List.copyOf(lifts);
@@ -64,6 +70,24 @@ public final class RigWorld {
             rollers = List.copyOf(rollers);
             servos = List.copyOf(servos);
             continuousServos = List.copyOf(continuousServos);
+        }
+
+        public Readings(
+                List<ArmReading> arms,
+                List<LiftReading> lifts,
+                List<SwitchReading> switches,
+                List<RollerReading> rollers,
+                List<ServoReading> servos,
+                List<ContinuousServoReading> continuousServos) {
+            this(
+                    arms,
+                    lifts,
+                    switches,
+                    rollers,
+                    servos,
+                    continuousServos,
+                    RigCondition.FLATTEST_VOLTS.byDefault(),
+                    RigCondition.LOOP_SECONDS.byDefault());
         }
 
         public Readings(List<ArmReading> arms, List<LiftReading> lifts, List<SwitchReading> switches) {
@@ -76,7 +100,7 @@ public final class RigWorld {
 
         Count count();
 
-        Moved step(MotorDrive drive, Seconds dt);
+        Moved step(MotorDrive drive, Seconds dt, Stray stray);
     }
 
     private record Moved(Body body, double amps, HardStop stop) {}
@@ -93,8 +117,8 @@ public final class RigWorld {
         }
 
         @Override
-        public Moved step(MotorDrive drive, Seconds dt) {
-            Arm.Stepped stepped = arm.step(state, drive, dt);
+        public Moved step(MotorDrive drive, Seconds dt, Stray stray) {
+            Arm.Stepped stepped = arm.step(state, drive, dt, stray);
             return new Moved(new ArmBody(arm, stepped.state()), stepped.amps(), stepped.stop());
         }
     }
@@ -111,8 +135,8 @@ public final class RigWorld {
         }
 
         @Override
-        public Moved step(MotorDrive drive, Seconds dt) {
-            Lift.Stepped stepped = lift.step(state, drive, dt);
+        public Moved step(MotorDrive drive, Seconds dt, Stray stray) {
+            Lift.Stepped stepped = lift.step(state, drive, dt, stray);
             return new Moved(new LiftBody(lift, stepped.state()), stepped.amps(), stepped.stop());
         }
     }
@@ -129,8 +153,8 @@ public final class RigWorld {
         }
 
         @Override
-        public Moved step(MotorDrive drive, Seconds dt) {
-            Roller.Stepped stepped = roller.step(state, drive, dt);
+        public Moved step(MotorDrive drive, Seconds dt, Stray stray) {
+            Roller.Stepped stepped = roller.step(state, drive, dt, stray);
             return new Moved(new RollerBody(roller, stepped.state()), stepped.amps(), HardStop.NONE);
         }
     }
@@ -168,11 +192,16 @@ public final class RigWorld {
     private record Moving(
             Rig.Mechanism mechanism,
             Body body,
+            Stray stray,
             HubPort.State port,
             Power applied,
             double amps,
             HardStop stop,
             boolean busy) {
+        private double draw() {
+            return applied.value() * amps;
+        }
+
         private Sense operational() {
             return HubPort.operational(body.motor().motor().configuredAs().declared(), Sense.FORWARD);
         }
@@ -198,18 +227,19 @@ public final class RigWorld {
                     ZeroPower.UNKNOWN);
         }
 
-        private Checked<Moving> step(Map<DeviceName, Asked> asked, Seconds dt) {
+        private Checked<Moving> step(Map<DeviceName, Asked> asked, Seconds dt, double volts) {
             Asked given = askedOf(asked);
             return HubPort.drive(given.wrote(), HubPort.PositionLoop.CLOSED, port, raw(), dt)
                     .fold(
                             driven -> {
                                 Power turning = Power.clamped(
                                         operational().of(driven.power().value()));
-                                MotorDrive drive = MotorDrive.of(turning, given.zeroPower(), BATTERY_VOLTS);
-                                Moved moved = body.step(drive, dt);
+                                MotorDrive drive = MotorDrive.of(turning, given.zeroPower(), volts);
+                                Moved moved = body.step(drive, dt, stray);
                                 Moving next = new Moving(
                                         mechanism,
                                         moved.body(),
+                                        stray,
                                         driven.next(),
                                         turning,
                                         moved.amps(),
@@ -221,27 +251,78 @@ public final class RigWorld {
         }
 
         private Moving busyAs(HubPort.Wrote wrote) {
-            return new Moving(mechanism, body, port, applied, amps, stop, HubPort.busy(wrote, port, raw()));
+            return new Moving(mechanism, body, stray, port, applied, amps, stop, HubPort.busy(wrote, port, raw()));
+        }
+    }
+
+    private record Battery(double freshVolts, double ohms, double drainVoltsPerSecond, double seconds, double draw) {
+        private double volts() {
+            return freshVolts - drainVoltsPerSecond * seconds - ohms * draw;
+        }
+
+        private Battery after(Seconds dt, double drawn) {
+            return new Battery(freshVolts, ohms, drainVoltsPerSecond, seconds + dt.value(), drawn);
         }
     }
 
     private final List<Moving> moving;
     private final List<Servoed> servoed;
+    private final Battery battery;
+    private final Noise.Loop loop;
+    private final Drawn<Seconds> coming;
 
-    private RigWorld(List<Moving> moving, List<Servoed> servoed) {
+    private RigWorld(
+            List<Moving> moving, List<Servoed> servoed, Battery battery, Noise.Loop loop, Drawn<Seconds> coming) {
         this.moving = moving;
         this.servoed = servoed;
+        this.battery = battery;
+        this.loop = loop;
+        this.coming = coming;
     }
 
     public static RigWorld of(Rig rig) {
+        RigConditions conditions = rig.conditions();
+        Noise.Loop steady = conditions.steadyLoop();
+        return made(
+                rig,
+                new ArrayDeque<>(),
+                conditions.value(RigCondition.FLATTEST_VOLTS),
+                steady,
+                steady.next(Draws.seeded(0)));
+    }
+
+    public static RigWorld seeded(Rig rig, long seed) {
+        RigConditions conditions = rig.conditions();
+        double spread = conditions.value(RigCondition.SPREAD);
+        Draws draws = Draws.seeded(seed);
+        Deque<Stray> strays = new ArrayDeque<>();
+        for (Rig.Mechanism mechanism : rig.mechanisms()) {
+            if (!mechanism.motors().isEmpty()) {
+                Drawn<Stray> stray = Stray.drawn(draws, spread);
+                strays.add(stray.value());
+                draws = stray.next();
+            }
+        }
+        Drawn<Double> fresh = Noise.between(
+                draws, conditions.value(RigCondition.FLATTEST_VOLTS), conditions.value(RigCondition.FRESHEST_VOLTS));
+        Noise.Loop varied = conditions.variedLoop();
+        return made(rig, strays, fresh.value(), varied, varied.next(Draws.seeded(seed)));
+    }
+
+    private static RigWorld made(
+            Rig rig, Deque<Stray> strays, double freshVolts, Noise.Loop loop, Drawn<Seconds> coming) {
         List<Moving> moving = new ArrayList<>();
         List<Servoed> servoed = new ArrayList<>();
         for (Rig.Mechanism mechanism : rig.mechanisms()) {
+            Stray stray = mechanism.motors().isEmpty()
+                    ? Stray.none()
+                    : Optional.ofNullable(strays.poll()).orElse(Stray.none());
             if (mechanism instanceof Rig.ArmMechanism arm) {
                 Arm.State start = arm.arm().start();
                 moving.add(new Moving(
                         arm,
                         new ArmBody(arm.arm(), start),
+                        stray,
                         HubPort.State.fresh(),
                         Power.none(),
                         0,
@@ -252,6 +333,7 @@ public final class RigWorld {
                 moving.add(new Moving(
                         lift,
                         new LiftBody(lift.lift(), start),
+                        stray,
                         HubPort.State.fresh(),
                         Power.none(),
                         0,
@@ -261,6 +343,7 @@ public final class RigWorld {
                 moving.add(new Moving(
                         roller,
                         new RollerBody(roller.roller(), roller.roller().start()),
+                        stray,
                         HubPort.State.fresh(),
                         Power.none(),
                         0,
@@ -272,17 +355,42 @@ public final class RigWorld {
                 servoed.add(new Continuous(servo, servo.servo().start()));
             }
         }
-        return new RigWorld(List.copyOf(moving), List.copyOf(servoed));
+        RigConditions conditions = rig.conditions();
+        Battery battery = new Battery(
+                freshVolts,
+                conditions.value(RigCondition.RESISTANCE_OHMS),
+                conditions.value(RigCondition.DRAIN_VOLTS_PER_SECOND),
+                0,
+                0);
+        return new RigWorld(List.copyOf(moving), List.copyOf(servoed), battery, loop, coming);
+    }
+
+    public double volts() {
+        return battery.volts();
+    }
+
+    public Seconds loop() {
+        return coming.value();
+    }
+
+    public List<Strayed> strays() {
+        List<Strayed> strays = new ArrayList<>();
+        for (Moving one : moving) {
+            strays.add(new Strayed(one.mechanism().name(), one.stray()));
+        }
+        return strays;
     }
 
     public Checked<RigWorld> step(Map<DeviceName, Asked> asked, Seconds dt) {
         return step(asked, new HashMap<>(), dt);
     }
 
+    private record Powered(List<Moving> moving, Battery battery) {}
+
     public Checked<RigWorld> step(Map<DeviceName, Asked> asked, Map<DeviceName, ServoSignal> heard, Seconds dt) {
         int steps = Axis.substeps(dt, LONGEST_PORT_STEP_SECONDS, MOST_PORT_STEPS);
         Seconds each = dt.dividedInto(steps);
-        Checked<List<Moving>> now = Checked.ok(moving);
+        Checked<Powered> now = Checked.ok(new Powered(moving, battery));
         for (int step = 0; step < steps; step++) {
             now = now.then(before -> stepped(before, asked, each));
         }
@@ -290,15 +398,23 @@ public final class RigWorld {
         for (Servoed one : servoed) {
             turned.add(one.step(heard.getOrDefault(one.servo(), ServoSignal.none()), dt));
         }
-        return now.map(next -> new RigWorld(next, List.copyOf(turned)));
+        Drawn<Seconds> next = loop.next(coming.next());
+        return now.map(after -> new RigWorld(after.moving(), List.copyOf(turned), after.battery(), loop, next));
     }
 
-    private static Checked<List<Moving>> stepped(List<Moving> before, Map<DeviceName, Asked> asked, Seconds dt) {
+    private static Checked<Powered> stepped(Powered before, Map<DeviceName, Asked> asked, Seconds dt) {
+        double volts = before.battery().volts();
         Checked<List<Moving>> after = Checked.ok(List.of());
-        for (Moving one : before) {
-            after = after.then(done -> one.step(asked, dt).map(next -> appended(done, next)));
+        for (Moving one : before.moving()) {
+            after = after.then(done -> one.step(asked, dt, volts).map(next -> appended(done, next)));
         }
-        return after;
+        return after.map(moved -> {
+            double draw = 0;
+            for (Moving one : moved) {
+                draw += one.draw();
+            }
+            return new Powered(moved, before.battery().after(dt, draw));
+        });
     }
 
     private static List<Moving> appended(List<Moving> before, Moving one) {
@@ -320,7 +436,8 @@ public final class RigWorld {
     }
 
     public Readings readings() {
-        return new Readings(arms(), lifts(), switches(), rollers(), servos(), continuousServos());
+        return new Readings(
+                arms(), lifts(), switches(), rollers(), servos(), continuousServos(), volts(), loop().value());
     }
 
     public List<RollerReading> rollers() {

@@ -47,7 +47,7 @@ public class SimRigRunPageTest {
 
     private static SimDriverStation.Placement.OnARig armTestStartingAt(double degrees) {
         return new SimDriverStation.Placement.OnARig(
-                Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.rigStartingAt(degrees));
+                Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.stiffStartingAt(degrees));
     }
 
     private static SimDriverStation.Placement.OnARig aLiftWithASwitchAtItsLowerStop() {
@@ -57,7 +57,7 @@ public class SimRigRunPageTest {
 
     private static SimDriverStation.Placement.OnARig aRollerAWristAndASpinner() {
         return new SimDriverStation.Placement.OnARig(
-                Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.aRollerAWristAndASpinner());
+                Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.aStiffRollerAWristAndASpinner());
     }
 
     private SimRecording ranOnARig(String name, OpMode opMode, SimDriverStation.Placement.OnARig placed) {

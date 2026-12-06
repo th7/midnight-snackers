@@ -120,6 +120,39 @@ public class SimRigsTest {
     }
 
     @Test
+    public void aRigsConditionsAreSavedWholeInTheFormatThatHoldsThemAndReadBack() {
+        rigs.create("arm-test");
+
+        Response saved = rigs.save(
+                "arm-test",
+                GEARED_40.replace("]}", "],\"conditions\":{\"resistance_ohm\":0.25,\"voltage_sensor\":\"battery\"}}"));
+
+        assertEquals(200, saved.status);
+        JsonObject file = new Gson().fromJson(file("arm-test"), JsonObject.class);
+        assertEquals(4, file.get("format").getAsInt());
+        JsonObject conditions = file.getAsJsonObject("conditions");
+        assertEquals("battery", conditions.get("voltage_sensor").getAsString());
+        assertEquals(0.25, conditions.get("resistance_ohm").getAsDouble(), 0);
+        assertEquals(12, conditions.get("flattest_v").getAsDouble(), 0);
+        assertEquals(12, conditions.size());
+        Rig rig = Valid.value(rigs.rig("arm-test"));
+        assertEquals("battery", rig.conditions().voltageSensor().name());
+    }
+
+    @Test
+    public void aSaveWhoseConditionsTheCoreRefusesNamesTheRule() {
+        rigs.create("arm-test");
+
+        Response refused = rigs.save(
+                "arm-test", GEARED_40.replace("]}", "],\"conditions\":{\"flattest_v\":13,\"freshest_v\":12.5}}"));
+
+        assertEquals(400, refused.status);
+        assertEquals(
+                "conditions: Flattest battery may not be more than freshest battery, not 13.0 V against 12.5 V",
+                json(refused).get("rule").getAsString());
+    }
+
+    @Test
     public void aSaveTheCoreRefusesNamesTheRuleAndSavesNothing() {
         rigs.create("arm-test");
         rigs.add("arm-test", "arm");
@@ -180,14 +213,14 @@ public class SimRigsTest {
 
     @Test
     public void aFileTheCoreRefusesIsListedNamingTheFileAndTheRuleAndCannotBeRunOn() {
-        store.with(RIGS.resolve("newer.json"), "{\"format\": 4, \"mechanisms\": []}".getBytes(StandardCharsets.UTF_8));
+        store.with(RIGS.resolve("newer.json"), "{\"format\": 99, \"mechanisms\": []}".getBytes(StandardCharsets.UTF_8));
         store.with(RIGS.resolve("notes.txt"), "not a rig".getBytes(StandardCharsets.UTF_8));
 
         JsonObject rig = json(rigs.listing()).getAsJsonArray("rigs").get(0).getAsJsonObject();
 
         assertEquals(List.of("newer"), named(json(rigs.listing())));
         String said = RIGS.resolve("newer.json")
-                + ": this rig is in format 4, newer than the 3 this simulator reads: pull develop";
+                + ": this rig is in format 99, newer than the 4 this simulator reads: pull develop";
         assertEquals(said, rig.get("refused").getAsString());
         assertEquals(said, ((Checked.Rejected<Rig>) rigs.rig("newer")).rule());
     }

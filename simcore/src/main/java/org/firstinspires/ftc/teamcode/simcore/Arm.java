@@ -75,13 +75,17 @@ public final class Arm {
     }
 
     public Stepped step(State state, MotorDrive drive, Seconds dt) {
+        return step(state, drive, dt, Stray.none());
+    }
+
+    public Stepped step(State state, MotorDrive drive, Seconds dt, Stray stray) {
         int substeps = Axis.substeps(dt, LONGEST_SUBSTEP_SECONDS, MOST_SUBSTEPS);
         double h = dt.value() / substeps;
         State now = state;
         for (int substep = 0; substep < substeps; substep++) {
-            now = substep(now, drive, h);
+            now = substep(now, drive, h, stray);
         }
-        return new Stepped(now, amps(now, drive), stopAt(now));
+        return new Stepped(now, amps(now, drive, stray), stopAt(now));
     }
 
     public Count count(State state) {
@@ -91,29 +95,33 @@ public final class Arm {
                 state.radiansPerSecond() * turnsPerRadian);
     }
 
-    private State substep(State state, MotorDrive drive, double h) {
-        double mass = value(ArmValue.MASS);
+    private State substep(State state, MotorDrive drive, double h, Stray stray) {
+        double mass = value(ArmValue.MASS) * stray.mass();
         double reach = value(ArmValue.PIVOT_TO_MASS);
         double pushed = -mass * STANDARD_GRAVITY * reach * StrictMath.cos(state.radians());
         double gear = value(ArmValue.GEAR_RATIO);
         double damping = 0;
         if (drive instanceof MotorDrive.Driven driven) {
-            pushed += direction.sign() * gear * motor.torque(driven.volts(), 0);
-            damping = gear * gear * motor.stallNewtonMetres() / motor.freeRadiansPerSecond();
+            pushed += direction.sign() * gear * stray.torque(motor, driven.volts(), 0);
+            damping = gear * gear * stray.damping(motor);
         }
-        Axis.At moved = axis().moved(new Axis.At(state.radians(), state.radiansPerSecond()), pushed, damping, h);
+        Axis.At moved = axis(mass).moved(new Axis.At(state.radians(), state.radiansPerSecond()), pushed, damping, h);
         return new State(moved.place(), moved.rate());
     }
 
     private Axis axis() {
-        double reach = value(ArmValue.PIVOT_TO_MASS);
-        return new Axis(
-                value(ArmValue.MASS) * reach * reach, radiansOf(ArmValue.LOWER_STOP), radiansOf(ArmValue.UPPER_STOP));
+        return axis(value(ArmValue.MASS));
     }
 
-    private double amps(State state, MotorDrive drive) {
+    private Axis axis(double mass) {
+        double reach = value(ArmValue.PIVOT_TO_MASS);
+        return new Axis(mass * reach * reach, radiansOf(ArmValue.LOWER_STOP), radiansOf(ArmValue.UPPER_STOP));
+    }
+
+    private double amps(State state, MotorDrive drive, Stray stray) {
         if (drive instanceof MotorDrive.Driven driven) {
-            return motor.amps(driven.volts(), direction.sign() * value(ArmValue.GEAR_RATIO) * state.radiansPerSecond());
+            return stray.amps(
+                    motor, driven.volts(), direction.sign() * value(ArmValue.GEAR_RATIO) * state.radiansPerSecond());
         }
         return 0;
     }

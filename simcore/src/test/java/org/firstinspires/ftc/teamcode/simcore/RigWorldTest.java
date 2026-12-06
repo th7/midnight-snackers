@@ -13,6 +13,13 @@ import org.junit.Test;
 public class RigWorldTest {
     private static final Seconds LOOP = Valid.value(Seconds.of(0.02));
     private static final DeviceName ARM = Valid.value(DeviceName.of("arm"));
+    private static final RigConditions STIFF = Valid.value(RigConditions.of(
+            Map.of(RigCondition.RESISTANCE_OHMS, 0.0, RigCondition.DRAIN_VOLTS_PER_SECOND, 0.0),
+            DeviceName.controlHub()));
+
+    private static Rig stiffRig(List<Rig.Mechanism> mechanisms) {
+        return Valid.value(Rig.of(mechanisms, STIFF));
+    }
 
     private static Rig rigOf(RevMotor motor, RaiseDirection direction) {
         return rigOf(motor, direction, new HashMap<>());
@@ -20,7 +27,7 @@ public class RigWorldTest {
 
     private static Rig rigOf(RevMotor motor, RaiseDirection direction, Map<ArmValue, Double> values) {
         Arm arm = Valid.value(Arm.of(motor, values, ARM, direction));
-        return Valid.value(Rig.of(List.of(new Rig.ArmMechanism(Valid.value(MechanismName.of("arm")), arm))));
+        return stiffRig(List.of(new Rig.ArmMechanism(Valid.value(MechanismName.of("arm")), arm)));
     }
 
     private static Map<DeviceName, RigWorld.Asked> powered(MotorType type, double power, ZeroPower zeroPower) {
@@ -206,10 +213,10 @@ public class RigWorldTest {
         Map<LiftValue, Double> values = new HashMap<>();
         values.put(LiftValue.START, start);
         Lift lift = Valid.value(Lift.of(RevMotor.HD_HEX, values, LIFT, RaiseDirection.RAISES));
-        return Valid.value(Rig.of(List.of(new Rig.LiftMechanism(
+        return stiffRig(List.of(new Rig.LiftMechanism(
                 Valid.value(MechanismName.of("lift")),
                 lift,
-                new LimitSwitches(Optional.of(LIFT_DOWN), Optional.of(LIFT_UP))))));
+                new LimitSwitches(Optional.of(LIFT_DOWN), Optional.of(LIFT_UP)))));
     }
 
     private static Map<DeviceName, RigWorld.Asked> liftPowered(double power) {
@@ -288,11 +295,6 @@ public class RigWorldTest {
         assertEquals(HardStop.NONE, settled.lifts().get(0).stop());
     }
 
-    @Test
-    public void theBatteryHoldsTwelveVoltsSteady() {
-        assertEquals(12, RigWorld.BATTERY_VOLTS, 0);
-    }
-
     private static final DeviceName ROLLER = Valid.value(DeviceName.of("roller"));
     private static final DeviceName WRIST = Valid.value(DeviceName.of("wrist"));
     private static final DeviceName SPINNER = Valid.value(DeviceName.of("spinner"));
@@ -301,10 +303,10 @@ public class RigWorldTest {
         Roller roller = Valid.value(Roller.of(RevMotor.HD_HEX, Map.of(), ROLLER, TurnDirection.COUNTERCLOCKWISE));
         PositionServo wrist = Valid.value(PositionServo.of(Map.of(), WRIST, TurnDirection.COUNTERCLOCKWISE));
         ContinuousServo spinner = Valid.value(ContinuousServo.of(Map.of(), SPINNER, TurnDirection.COUNTERCLOCKWISE));
-        return Valid.value(Rig.of(List.of(
+        return stiffRig(List.of(
                 new Rig.RollerMechanism(Valid.value(MechanismName.of("roller")), roller),
                 new Rig.ServoMechanism(Valid.value(MechanismName.of("wrist")), wrist),
-                new Rig.ContinuousServoMechanism(Valid.value(MechanismName.of("spinner")), spinner))));
+                new Rig.ContinuousServoMechanism(Valid.value(MechanismName.of("spinner")), spinner)));
     }
 
     private static Map<DeviceName, RigWorld.Asked> rollerPowered(double power) {

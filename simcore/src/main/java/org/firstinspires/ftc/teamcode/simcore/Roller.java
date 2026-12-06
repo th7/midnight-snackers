@@ -66,13 +66,17 @@ public final class Roller {
     }
 
     public Stepped step(State state, MotorDrive drive, Seconds dt) {
+        return step(state, drive, dt, Stray.none());
+    }
+
+    public Stepped step(State state, MotorDrive drive, Seconds dt, Stray stray) {
         int substeps = Axis.substeps(dt, LONGEST_SUBSTEP_SECONDS, MOST_SUBSTEPS);
         double h = dt.value() / substeps;
         State now = state;
         for (int substep = 0; substep < substeps; substep++) {
-            now = substep(now, drive, h);
+            now = substep(now, drive, h, stray);
         }
-        return new Stepped(now, amps(now, drive));
+        return new Stepped(now, amps(now, drive, stray));
     }
 
     public Count count(State state) {
@@ -80,28 +84,30 @@ public final class Roller {
         return new Count(state.radians() * turnsPerRadian, state.radiansPerSecond() * turnsPerRadian);
     }
 
-    private State substep(State state, MotorDrive drive, double h) {
+    private State substep(State state, MotorDrive drive, double h, Stray stray) {
         double gear = value(RollerValue.GEAR_RATIO);
         double pushed = 0;
         double damping = 0;
         if (drive instanceof MotorDrive.Driven driven) {
-            pushed = direction.sign() * gear * motor.torque(driven.volts(), 0);
-            damping = gear * gear * motor.stallNewtonMetres() / motor.freeRadiansPerSecond();
+            pushed = direction.sign() * gear * stray.torque(motor, driven.volts(), 0);
+            damping = gear * gear * stray.damping(motor);
         }
-        Axis.At moved = axis().moved(new Axis.At(state.radians(), state.radiansPerSecond()), pushed, damping, h);
+        Axis.At moved = axis(stray).moved(new Axis.At(state.radians(), state.radiansPerSecond()), pushed, damping, h);
         return new State(moved.place(), moved.rate());
     }
 
-    private Axis axis() {
+    private Axis axis(Stray stray) {
         double radius = value(RollerValue.RADIUS);
         return new Axis(
-                value(RollerValue.MASS) * radius * radius / 2, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY);
+                value(RollerValue.MASS) * stray.mass() * radius * radius / 2,
+                Double.NEGATIVE_INFINITY,
+                Double.POSITIVE_INFINITY);
     }
 
-    private double amps(State state, MotorDrive drive) {
+    private double amps(State state, MotorDrive drive, Stray stray) {
         if (drive instanceof MotorDrive.Driven driven) {
-            return motor.amps(
-                    driven.volts(), direction.sign() * value(RollerValue.GEAR_RATIO) * state.radiansPerSecond());
+            return stray.amps(
+                    motor, driven.volts(), direction.sign() * value(RollerValue.GEAR_RATIO) * state.radiansPerSecond());
         }
         return 0;
     }

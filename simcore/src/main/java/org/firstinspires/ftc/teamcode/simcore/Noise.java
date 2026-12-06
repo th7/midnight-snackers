@@ -49,10 +49,10 @@ public final class Noise {
         Motor rightBack = drawing.motor(spread);
         double flattest = constants.value(Constant.FLATTEST_VOLTS);
         double freshest = constants.value(Constant.FRESHEST_VOLTS);
-        double freshVolts = flattest + drawing.nextDouble() * (freshest - flattest);
+        double freshVolts = drawing.between(flattest, freshest);
         double least = constants.value(Constant.LEAST_TRACTION_G);
         double most = constants.value(Constant.MOST_TRACTION_G);
-        double traction = (least + drawing.nextDouble() * (most - least)) * Flight.GRAVITY_IN_PER_S2;
+        double traction = drawing.between(least, most) * Flight.GRAVITY_IN_PER_S2;
         return new Noise(
                 seed,
                 new PerWheel<>(leftFront, rightFront, leftBack, rightBack),
@@ -137,17 +137,17 @@ public final class Noise {
     }
 
     public Drawn<Seconds> nextLoop(Draws draws) {
-        if (loop.spread == 0 && loop.hiccupChance == 0) {
-            return new Drawn<>(loop.period, draws);
-        }
-        Drawing drawing = new Drawing(draws);
-        if (drawing.nextDouble() < loop.hiccupChance) {
-            double hiccup = loop.shortestHiccup + drawing.nextDouble() * (loop.longestHiccup - loop.shortestHiccup);
-            return drawing.drawn(Seconds.of(hiccup).orElse(loop.period));
-        }
-        double period = loop.period.value() * Math.exp(drawing.nextGaussian() * loop.spread);
-        double bounded = Math.max(loop.least, Math.min(loop.shortestHiccup, period));
-        return drawing.drawn(Seconds.of(bounded).orElse(loop.period));
+        return loop.next(draws);
+    }
+
+    public static Drawn<Double> strayed(Draws draws, double spread) {
+        Drawn<Double> drawn = draws.nextDouble();
+        return new Drawn<>(1 + (2 * drawn.value() - 1) * spread, drawn.next());
+    }
+
+    public static Drawn<Double> between(Draws draws, double least, double most) {
+        Drawn<Double> drawn = draws.nextDouble();
+        return new Drawn<>(least + drawn.value() * (most - least), drawn.next());
     }
 
     public sealed interface Nudge permits Nudge.None, Nudge.By {
@@ -338,6 +338,34 @@ public final class Noise {
                             LONGEST_HICCUP_SECONDS));
         }
 
+        static Loop steady(Seconds period, double least, double shortestHiccup, double longestHiccup) {
+            return new Loop(period, 0, 0, least, shortestHiccup, longestHiccup);
+        }
+
+        static Loop varied(
+                Seconds period,
+                double spread,
+                double hiccupChance,
+                double least,
+                double shortestHiccup,
+                double longestHiccup) {
+            return new Loop(period, spread, hiccupChance, least, shortestHiccup, longestHiccup);
+        }
+
+        public Drawn<Seconds> next(Draws draws) {
+            if (spread == 0 && hiccupChance == 0) {
+                return new Drawn<>(period, draws);
+            }
+            Drawing drawing = new Drawing(draws);
+            if (drawing.nextDouble() < hiccupChance) {
+                double hiccup = shortestHiccup + drawing.nextDouble() * (longestHiccup - shortestHiccup);
+                return drawing.drawn(Seconds.of(hiccup).orElse(period));
+            }
+            double drawn = period.value() * Math.exp(drawing.nextGaussian() * spread);
+            double bounded = Math.max(least, Math.min(shortestHiccup, drawn));
+            return drawing.drawn(Seconds.of(bounded).orElse(period));
+        }
+
         public Seconds period() {
             return period;
         }
@@ -372,6 +400,12 @@ public final class Noise {
             return drawn.value();
         }
 
+        double between(double least, double most) {
+            Drawn<Double> drawn = Noise.between(draws, least, most);
+            draws = drawn.next();
+            return drawn.value();
+        }
+
         double nextGaussian() {
             Drawn<Double> drawn = draws.nextGaussian();
             draws = drawn.next();
@@ -386,7 +420,9 @@ public final class Noise {
         }
 
         double spread(double spread) {
-            return 1 + (2 * nextDouble() - 1) * spread;
+            Drawn<Double> drawn = strayed(draws, spread);
+            draws = drawn.next();
+            return drawn.value();
         }
 
         <T> Drawn<T> drawn(T value) {

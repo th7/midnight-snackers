@@ -31,6 +31,7 @@ final class SimRigs {
     private static final Gson GSON = new Gson();
     private static final String FORMAT = "format";
     private static final String MECHANISMS = "mechanisms";
+    private static final String CONDITIONS = "conditions";
     private static final String RULE = "rule";
 
     private final Path directory;
@@ -229,8 +230,8 @@ final class SimRigs {
         JsonObject rig = json.getAsJsonObject();
         for (Map.Entry<String, JsonElement> part : rig.entrySet()) {
             String key = part.getKey();
-            if (!key.equals(FORMAT) && !key.equals(MECHANISMS)) {
-                return Checked.rejected("a rig has a format and its mechanisms, and no " + key);
+            if (!key.equals(FORMAT) && !key.equals(MECHANISMS) && !key.equals(CONDITIONS)) {
+                return Checked.rejected("a rig has a format, its mechanisms and its conditions, and no " + key);
             }
         }
         JsonElement format = rig.get(FORMAT);
@@ -251,41 +252,63 @@ final class SimRigs {
                 return Checked.rejected(
                         "mechanism " + at + ": a mechanism is an object of its values, not " + mechanism);
             }
-            Map<String, String> texts = new LinkedHashMap<>();
-            Map<String, Double> numbers = new LinkedHashMap<>();
-            for (Map.Entry<String, JsonElement> value :
-                    mechanism.getAsJsonObject().entrySet()) {
-                JsonElement given = value.getValue();
-                if (given.isJsonPrimitive() && given.getAsJsonPrimitive().isNumber()) {
-                    numbers.put(value.getKey(), given.getAsDouble());
-                } else if (given.isJsonPrimitive() && given.getAsJsonPrimitive().isString()) {
-                    texts.put(value.getKey(), given.getAsString());
-                } else {
-                    return Checked.rejected(
-                            "mechanism " + at + ": " + value.getKey() + " is text or a number, not " + given);
-                }
+            Checked<RigFile.Entry> entry = entry(mechanism.getAsJsonObject());
+            if (entry instanceof Checked.Rejected<RigFile.Entry> refused) {
+                return Checked.rejected("mechanism " + at + ": " + refused.rule());
             }
-            entries.add(new RigFile.Entry(texts, numbers));
+            entries.add(Valid.value(entry));
         }
-        return RigFile.read(format.getAsDouble(), entries);
+        JsonElement conditions = rig.get(CONDITIONS);
+        if (conditions == null) {
+            return RigFile.read(format.getAsDouble(), entries);
+        }
+        if (!conditions.isJsonObject()) {
+            return Checked.rejected("a rig's conditions are an object of their values, not " + conditions);
+        }
+        Checked<RigFile.Entry> entry = entry(conditions.getAsJsonObject());
+        if (entry instanceof Checked.Rejected<RigFile.Entry> refused) {
+            return Checked.rejected("conditions: " + refused.rule());
+        }
+        return RigFile.read(format.getAsDouble(), Valid.value(entry), entries);
+    }
+
+    private static Checked<RigFile.Entry> entry(JsonObject values) {
+        Map<String, String> texts = new LinkedHashMap<>();
+        Map<String, Double> numbers = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> value : values.entrySet()) {
+            JsonElement given = value.getValue();
+            if (given.isJsonPrimitive() && given.getAsJsonPrimitive().isNumber()) {
+                numbers.put(value.getKey(), given.getAsDouble());
+            } else if (given.isJsonPrimitive() && given.getAsJsonPrimitive().isString()) {
+                texts.put(value.getKey(), given.getAsString());
+            } else {
+                return Checked.rejected(value.getKey() + " is text or a number, not " + given);
+            }
+        }
+        return Checked.ok(new RigFile.Entry(texts, numbers));
     }
 
     static JsonObject fileJson(Rig rig) {
         JsonObject file = new JsonObject();
         file.addProperty(FORMAT, RigFile.formatOf(rig));
         file.add(MECHANISMS, mechanismsJson(rig));
+        RigFile.conditions(rig).ifPresent(conditions -> file.add(CONDITIONS, entryJson(conditions)));
         return file;
     }
 
     private static JsonArray mechanismsJson(Rig rig) {
         JsonArray mechanisms = new JsonArray();
         for (RigFile.Entry entry : RigFile.entries(rig)) {
-            JsonObject mechanism = new JsonObject();
-            entry.texts().forEach(mechanism::addProperty);
-            entry.numbers().forEach((name, value) -> mechanism.add(name, number(value)));
-            mechanisms.add(mechanism);
+            mechanisms.add(entryJson(entry));
         }
         return mechanisms;
+    }
+
+    private static JsonObject entryJson(RigFile.Entry entry) {
+        JsonObject json = new JsonObject();
+        entry.texts().forEach(json::addProperty);
+        entry.numbers().forEach((name, value) -> json.add(name, number(value)));
+        return json;
     }
 
     private static JsonPrimitive number(double value) {

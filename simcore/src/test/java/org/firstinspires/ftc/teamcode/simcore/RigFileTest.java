@@ -193,7 +193,7 @@ public class RigFileTest {
 
     @Test
     public void aRigOfArmsWithoutSwitchesIsWrittenInTheFirstFormatSoASimulatorFromBeforeLiftsStillReadsIt() {
-        assertEquals(3, RigFile.FORMAT);
+        assertEquals(4, RigFile.FORMAT);
         assertEquals(1, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm())))));
         assertEquals(2, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm("lower_switch", "armDown"))))));
         assertEquals(2, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm(), aLift())))));
@@ -248,8 +248,8 @@ public class RigFileTest {
     @Test
     public void aFileStampedWithAFormatNewerThanAnyThisSimulatorReadsIsRefusedNamingTheVersion() {
         assertEquals(
-                "this rig is in format 4, newer than the 3 this simulator reads: pull develop",
-                rejection(RigFile.read(4, List.of(anArm()))));
+                "this rig is in format 5, newer than the 4 this simulator reads: pull develop",
+                rejection(RigFile.read(5, List.of(anArm()))));
         assertEquals("a rig's format is a whole number from 1, not 0.5", rejection(RigFile.read(0.5, List.of())));
         assertEquals(
                 "a rig's format is a whole number from 1, not NaN", rejection(RigFile.read(Double.NaN, List.of())));
@@ -309,5 +309,73 @@ public class RigFileTest {
         assertEquals(
                 "two mechanisms are named 'arm'",
                 rejection(RigFile.read(1, List.of(anArm(), anArm("motor_name", "wrist")))));
+    }
+
+    private static RigFile.Entry conditions(Object... given) {
+        Map<String, String> texts = new LinkedHashMap<>();
+        Map<String, Double> numbers = new LinkedHashMap<>();
+        for (int i = 0; i < given.length; i += 2) {
+            if (given[i + 1] instanceof String text) {
+                texts.put((String) given[i], text);
+            } else if (given[i + 1] instanceof Number number) {
+                numbers.put((String) given[i], number.doubleValue());
+            }
+        }
+        return new RigFile.Entry(texts, numbers);
+    }
+
+    @Test
+    public void aRigsConditionsAreReadWithAnyNotGivenAsBuiltAndWrittenBackWhole() {
+        Rig rig = Valid.value(RigFile.read(
+                4,
+                conditions("resistance_ohm", 0.25, "freshest_v", 13, "voltage_sensor", "battery"),
+                List.of(anArm())));
+
+        assertEquals(0.25, rig.conditions().value(RigCondition.RESISTANCE_OHMS), 0);
+        assertEquals(13, rig.conditions().value(RigCondition.FRESHEST_VOLTS), 0);
+        assertEquals(12, rig.conditions().value(RigCondition.FLATTEST_VOLTS), 0);
+        assertEquals("battery", rig.conditions().voltageSensor().name());
+        RigFile.Entry written = RigFile.conditions(rig).orElseThrow();
+        assertEquals("battery", written.texts().get("voltage_sensor"));
+        assertEquals(0.25, written.numbers().get("resistance_ohm"), 0);
+        assertEquals(0.02, written.numbers().get("loop_s"), 0);
+        assertEquals(11, written.numbers().size());
+        assertEquals(rig, Valid.value(RigFile.read(RigFile.FORMAT, written, RigFile.entries(rig))));
+    }
+
+    @Test
+    public void aRigWhoseConditionsAreAsBuiltWritesNoneAndStaysInTheFormatItsMechanismsNeed() {
+        Rig rig = Valid.value(RigFile.read(4, conditions("resistance_ohm", 0.1), List.of(anArm())));
+        Rig sagging = Valid.value(RigFile.read(4, conditions("resistance_ohm", 0.3), List.of(anArm())));
+
+        assertEquals(Optional.empty(), RigFile.conditions(rig));
+        assertEquals(1, RigFile.formatOf(rig));
+        assertEquals(4, RigFile.formatOf(sagging));
+        assertEquals(
+                RigConditions.defaults(),
+                Valid.value(RigFile.read(1, List.of(anArm()))).conditions());
+    }
+
+    @Test
+    public void aConditionBrokenOrUnknownIsRefusedNamingIt() {
+        assertEquals(
+                "conditions: Flattest battery may not be more than freshest battery, not 13.0 V against 12.5 V",
+                rejection(RigFile.read(4, conditions("flattest_v", 13, "freshest_v", 12.5), List.of())));
+        assertEquals(
+                "conditions: a rig's conditions have no gravity",
+                rejection(RigFile.read(4, conditions("gravity", 9.8), List.of())));
+        assertEquals(
+                "conditions: a rig's voltage_sensor is text, not 3.0",
+                rejection(RigFile.read(4, conditions("voltage_sensor", 3), List.of())));
+        assertEquals(
+                "conditions: a rig's loop_s is a number, not 'fast'",
+                rejection(RigFile.read(4, conditions("loop_s", "fast"), List.of())));
+    }
+
+    @Test
+    public void theVoltageSensorSharesItsNameWithNoOtherDevice() {
+        assertEquals(
+                "two devices are named 'arm', in arm and in the rig's voltage sensor",
+                rejection(RigFile.read(4, conditions("voltage_sensor", "arm"), List.of(anArm()))));
     }
 }

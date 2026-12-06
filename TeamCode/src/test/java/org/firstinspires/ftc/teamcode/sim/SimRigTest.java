@@ -28,6 +28,12 @@ public class SimRigTest {
             + "\"motor\":\"REV HD Hex (bare)\",\"motor_name\":\"arm\",\"direction\":\"raises\",\"gear_ratio\":60,"
             + "\"mass_kg\":0.5,\"pivot_to_mass_m\":0.2,\"lower_stop_deg\":-30,\"upper_stop_deg\":90,"
             + "\"start_deg\":START}]}";
+    private static final String STIFF = ",\"conditions\":{\"resistance_ohm\":0,\"drain_v_per_s\":0}}";
+
+    static Rig stiff(String rig) {
+        return Valid.value(SimRigs.read(
+                rig.replaceFirst("\"format\":\\d", "\"format\":4").substring(0, rig.length() - 1) + STIFF));
+    }
 
     @Rule
     public TemporaryFolder folder = new TemporaryFolder();
@@ -102,6 +108,14 @@ public class SimRigTest {
 
         @Override
         public void loop() {}
+    }
+
+    static Rig stiffStartingAt(double degrees) {
+        return stiff(AN_ARM.replace("START", String.valueOf(degrees)));
+    }
+
+    static Rig aStiffRollerAWristAndASpinner() {
+        return stiff(A_ROLLER_A_WRIST_AND_A_SPINNER);
     }
 
     static Rig rigStartingAt(double degrees) {
@@ -253,7 +267,7 @@ public class SimRigTest {
 
     @Test
     public void halfPowerRaisesTheArmToItsUpperStopWhereItsCurrentClimbsToStall() {
-        List<SimRecording.Tick> ticks = run(rigStartingAt(-30), new PowersTheArm(0.5), 3);
+        List<SimRecording.Tick> ticks = run(stiff(AN_ARM.replace("START", "-30")), new PowersTheArm(0.5), 3);
 
         RigWorld.ArmReading early = armAt(ticks.get(2));
         RigWorld.ArmReading last = armAt(ticks.get(ticks.size() - 1));
@@ -332,7 +346,7 @@ public class SimRigTest {
     public void anArmRunToAPositionBeyondItsStopStallsThereDrawingStallCurrentAndStaysBusy() {
         RunsTheArmTo opMode = new RunsTheArmTo(3000);
 
-        List<SimRecording.Tick> ticks = run(rigStartingAt(-30), opMode, 5);
+        List<SimRecording.Tick> ticks = run(stiff(AN_ARM.replace("START", "-30")), opMode, 5);
 
         RigWorld.ArmReading last = armAt(ticks.get(ticks.size() - 1));
         assertEquals(HardStop.UPPER, last.stop());
@@ -389,14 +403,29 @@ public class SimRigTest {
     }
 
     @Test
-    public void theRigsBatteryHoldsTwelveVoltsAndItsLoopTakesTwentyMilliseconds() {
+    public void theRigsVoltageSensorReadsTheBatterySaggingUnderTheArmsDrawAndTheExactRigsLoopTakesTwentyMilliseconds() {
         PowersTheArm opMode = new PowersTheArm(0.5);
 
         List<SimRecording.Tick> ticks = run(rigStartingAt(-30), opMode, 1);
 
-        assertTrue(opMode.volts.stream().allMatch(volts -> volts == 12));
+        assertEquals(12, opMode.volts.get(0), 0);
+        assertTrue(opMode.volts.toString(), java.util.Collections.min(opMode.volts) < 11.9);
         assertEquals(0.02, ticks.get(1).seconds - ticks.get(0).seconds, 1e-12);
         assertEquals(1.0, ticks.get(ticks.size() - 1).seconds, 1e-9);
+    }
+
+    @Test
+    public void theRigsVoltageSensorIsConfiguredUnderTheNameItsConditionsGiveIt() {
+        Rig rig = Valid.value(SimRigs.read(AN_ARM.replace("\"format\":1", "\"format\":4")
+                .replace("]}", "],\"conditions\":{\"voltage_sensor\":\"battery\"}}")
+                .replace("START", "-30")));
+        SimRig sim =
+                new SimRig(new SimDriverStation.Placement.OnARig(Valid.value(RigName.of("arm-test")), rig), said::add);
+        OpMode opMode = new PowersTheArm(0);
+
+        sim.wire(opMode);
+
+        assertEquals(12, opMode.hardwareMap.voltageSensor.get("battery").getVoltage(), 0);
     }
 
     private static final String A_ROLLER_A_WRIST_AND_A_SPINNER = "{\"format\":3,\"mechanisms\":["
@@ -438,7 +467,7 @@ public class SimRigTest {
 
     @Test
     public void aRollerAtPowerOneSpinsUpToTheSpeedItsMotorRatioAndSupplyAllowAsItsCurrentFalls() {
-        List<SimRecording.Tick> ticks = run(aRollerAWristAndASpinner(), new SpinsSlewsAndTurns(), 2);
+        List<SimRecording.Tick> ticks = run(stiff(A_ROLLER_A_WRIST_AND_A_SPINNER), new SpinsSlewsAndTurns(), 2);
 
         RigWorld.RollerReading early = onARig(ticks.get(3)).readings().rollers().get(0);
         RigWorld.RollerReading later =

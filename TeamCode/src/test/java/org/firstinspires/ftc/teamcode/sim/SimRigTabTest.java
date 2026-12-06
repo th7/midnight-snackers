@@ -43,7 +43,7 @@ public class SimRigTabTest {
             + "\"lower_stop_m\":0,\"upper_stop_m\":0.6,\"start_m\":0}]}";
     static final String SERVO_WRIST = "{\"mechanisms\":[{\"kind\":\"servo\",\"name\":\"servo\","
             + "\"servo_name\":\"wrist\",\"direction\":\"counterclockwise\",\"slew_s_per_60deg\":0.168,\"start_deg\":0}]}";
-    static final String NEWER = "{\"format\": 4, \"mechanisms\": []}";
+    static final String NEWER = "{\"format\": 99, \"mechanisms\": []}";
 
     @Rule
     public TemporaryFolder folder = new TemporaryFolder();

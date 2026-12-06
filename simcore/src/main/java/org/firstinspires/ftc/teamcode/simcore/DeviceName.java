@@ -1,6 +1,8 @@
 package org.firstinspires.ftc.teamcode.simcore;
 
 public final class DeviceName {
+    public static final String CONTROL_HUB = "Control Hub";
+
     private final String name;
 
     private DeviceName(String name) {
@@ -15,6 +17,10 @@ public final class DeviceName {
             return Checked.rejected("a device's name has no space around it, not '" + name + "'");
         }
         return Checked.ok(new DeviceName(name));
+    }
+
+    public static DeviceName controlHub() {
+        return new DeviceName(CONTROL_HUB);
     }
 
     public String name() {
