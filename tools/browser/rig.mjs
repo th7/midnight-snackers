@@ -14,7 +14,7 @@ const GEARED_40 = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex
 const GEARED_0 = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":0,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30}]}';
 const EMPTIED = '{"mechanisms":[]}';
 const WIDE = { width: 1280, height: 900 };
-const PHONE = { width: 390, height: 844 };
+const PHONE = { width: 320, height: 568 };
 
 const OTHER_ANSWERS = {
   '/sim/catalog': [],

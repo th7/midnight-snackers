@@ -4,8 +4,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -60,8 +63,26 @@ public class SimRigTabTest {
     }
 
     private JsonElement answer(SimBench bench, String method, String target, String body) {
-        String said = asked(bench, method, target, body).body.replace(rigs.toString(), A_TEAMMATES_RIGS);
-        return new Gson().fromJson(said, JsonElement.class);
+        return asATeammateWouldSeeIt(new Gson().fromJson(asked(bench, method, target, body).body, JsonElement.class));
+    }
+
+    private JsonElement asATeammateWouldSeeIt(JsonElement said) {
+        if (said.isJsonObject()) {
+            JsonObject seen = new JsonObject();
+            said.getAsJsonObject().entrySet().forEach(e -> seen.add(e.getKey(), asATeammateWouldSeeIt(e.getValue())));
+            return seen;
+        }
+        if (said.isJsonArray()) {
+            JsonArray seen = new JsonArray();
+            said.getAsJsonArray().forEach(e -> seen.add(asATeammateWouldSeeIt(e)));
+            return seen;
+        }
+        if (said.isJsonPrimitive() && said.getAsJsonPrimitive().isString()) {
+            return new JsonPrimitive(said.getAsString()
+                    .replace(rigs.toString() + File.separator, A_TEAMMATES_RIGS + "/")
+                    .replace(rigs.toString(), A_TEAMMATES_RIGS));
+        }
+        return said;
     }
 
     private String whatTheBenchAnswersTheTab() throws IOException {

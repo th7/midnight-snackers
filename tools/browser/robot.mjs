@@ -13,7 +13,7 @@ const REWIRED = '{"configuration":{"rightBack":{"encoder":"nothing"}}}';
 const REVERSED = '{"directions":{"intake":"pushes_out"}}';
 const KEPT_BY_AN_OLDER_BUILD = '{"constants":{"mass_kg":40,"launch_throw":1.2}}';
 const WIDE = { width: 1280, height: 900 };
-const PHONE = { width: 390, height: 844 };
+const PHONE = { width: 320, height: 568 };
 
 const OTHER_ANSWERS = {
   '/sim/catalog': [],
