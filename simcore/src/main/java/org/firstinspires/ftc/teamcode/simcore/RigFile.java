@@ -12,7 +12,8 @@ import java.util.Set;
 import java.util.function.ToDoubleFunction;
 
 public final class RigFile {
-    public static final int FORMAT = 6;
+    public static final int FORMAT = 7;
+    public static final int FITTED_DRIVETRAIN_FORMAT = 7;
     public static final int FITTED_FORMAT = 5;
     public static final int DRIVETRAIN_FORMAT = 6;
     public static final int CONDITIONS_FORMAT = 4;
@@ -71,7 +72,8 @@ public final class RigFile {
                 format = StrictMath.max(format, FITTED_FORMAT);
             }
             if (mechanism instanceof Rig.DrivetrainMechanism) {
-                format = StrictMath.max(format, DRIVETRAIN_FORMAT);
+                boolean fitted = runsOn(mechanism) instanceof RunsOn.Fitted;
+                format = StrictMath.max(format, fitted ? FITTED_DRIVETRAIN_FORMAT : DRIVETRAIN_FORMAT);
             } else if (mechanism instanceof Rig.ArmMechanism || mechanism instanceof Rig.LiftMechanism) {
                 boolean liftOrSwitch = mechanism instanceof Rig.LiftMechanism
                         || !mechanism.switches().each().isEmpty();
@@ -92,6 +94,9 @@ public final class RigFile {
         }
         if (mechanism instanceof Rig.RollerMechanism roller) {
             return roller.roller().runsOn();
+        }
+        if (mechanism instanceof Rig.DrivetrainMechanism drivetrain) {
+            return drivetrain.drivetrain().runsOn();
         }
         return RunsOn.physical();
     }
@@ -212,7 +217,7 @@ public final class RigFile {
                         ContinuousServoValue.values(),
                         value -> one.value(value)));
             } else if (mechanism instanceof Rig.DrivetrainMechanism drivetrain) {
-                entries.add(entry(drivetrain));
+                entries.add(fitted(entry(drivetrain), drivetrain.drivetrain().runsOn()));
             }
         }
         return entries;
@@ -460,8 +465,16 @@ public final class RigFile {
                         .map(servo -> new Rig.ContinuousServoMechanism(name, servo)));
     }
 
-    private static Checked<Rig.Mechanism> drivetrain(DriveLayout layout, Entry entry) {
-        String a = "a " + layout.kind().label().toLowerCase(Locale.ROOT);
+    private static Checked<Rig.Mechanism> drivetrain(DriveLayout layout, Entry given) {
+        return running(called(layout), given).then(running -> drivetrain(layout, running.rest(), running.runsOn()));
+    }
+
+    private static String called(DriveLayout layout) {
+        return "a " + layout.kind().label().toLowerCase(Locale.ROOT);
+    }
+
+    private static Checked<Rig.Mechanism> drivetrain(DriveLayout layout, Entry entry, RunsOn runsOn) {
+        String a = called(layout);
         List<String> texts = drivetrainTexts(layout);
         List<String> numbers = new ArrayList<>();
         for (DriveValue value : DriveValue.values()) {
@@ -584,7 +597,8 @@ public final class RigFile {
         return MechanismName.of(entry.texts().getOrDefault(NAME, text))
                 .then(name -> RevMotor.named(entry.texts().getOrDefault(MOTOR, text))
                         .then(motor -> allMotors.then(driven -> imu.then(sensed -> allDeadWheels.then(
-                                rolling -> RigDrivetrain.of(layout, motor, values, driven, sensed, rolling)))))
+                                rolling -> RigDrivetrain.of(layout, motor, values, driven, sensed, rolling)
+                                        .map(drivetrain -> drivetrain.runningOn(runsOn))))))
                         .map(drivetrain -> new Rig.DrivetrainMechanism(name, drivetrain)));
     }
 

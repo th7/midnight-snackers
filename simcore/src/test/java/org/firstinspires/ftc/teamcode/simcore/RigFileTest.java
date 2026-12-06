@@ -358,7 +358,7 @@ public class RigFileTest {
 
     @Test
     public void aRigOfArmsWithoutSwitchesIsWrittenInTheFirstFormatSoASimulatorFromBeforeLiftsStillReadsIt() {
-        assertEquals(6, RigFile.FORMAT);
+        assertEquals(7, RigFile.FORMAT);
         assertEquals(1, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm())))));
         assertEquals(2, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm("lower_switch", "armDown"))))));
         assertEquals(2, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm(), aLift())))));
@@ -413,8 +413,8 @@ public class RigFileTest {
     @Test
     public void aFileStampedWithAFormatNewerThanAnyThisSimulatorReadsIsRefusedNamingTheVersion() {
         assertEquals(
-                "this rig is in format 7, newer than the 6 this simulator reads: pull develop",
-                rejection(RigFile.read(7, List.of(anArm()))));
+                "this rig is in format 8, newer than the 7 this simulator reads: pull develop",
+                rejection(RigFile.read(8, List.of(anArm()))));
         assertEquals("a rig's format is a whole number from 1, not 0.5", rejection(RigFile.read(0.5, List.of())));
         assertEquals(
                 "a rig's format is a whole number from 1, not NaN", rejection(RigFile.read(Double.NaN, List.of())));
@@ -684,5 +684,90 @@ public class RigFileTest {
         assertEquals(
                 "mechanism 1 (wrist): a servo has no runs_on",
                 rejection(RigFile.read(5, List.of(aServo("runs_on", "fitted")))));
+    }
+
+    @Test
+    public void aFittedMecanumIsWrittenInTheSeventhFormatSayingItRunsOnFittedValuesAndReadBack() {
+        Rig rig = Valid.value(RigFile.read(
+                7,
+                List.of(aMecanum(
+                        "runs_on",
+                        "fitted",
+                        "ks_volts",
+                        0.99,
+                        "kv_volt_seconds_per_tick",
+                        0.0057,
+                        "ka_volt_seconds_squared_per_tick",
+                        0.0022))));
+
+        RigFile.Entry written = RigFile.entries(rig).get(0);
+
+        assertEquals(7, RigFile.formatOf(rig));
+        assertEquals("fitted", written.texts().get("runs_on"));
+        assertEquals(0.99, written.numbers().get("ks_volts"), 0);
+        assertEquals(0.0057, written.numbers().get("kv_volt_seconds_per_tick"), 0);
+        assertEquals(0.0022, written.numbers().get("ka_volt_seconds_squared_per_tick"), 0);
+        assertEquals(rig, Valid.value(RigFile.read(RigFile.FORMAT, RigFile.entries(rig))));
+        Rig.DrivetrainMechanism drivetrain =
+                (Rig.DrivetrainMechanism) rig.mechanisms().get(0);
+        assertEquals("fitted", drivetrain.drivetrain().runsOn().asked());
+    }
+
+    @Test
+    public void aDrivetrainFromBeforeFittedDrivetrainsReadsAsPhysicalAndOnePutBackOnThemStaysInTheSixthFormat() {
+        Rig older = Valid.value(RigFile.read(6, List.of(aTank())));
+        Rig fitted = Valid.value(RigFile.read(
+                7,
+                List.of(aTank(
+                        "runs_on",
+                        "fitted",
+                        "ks_volts",
+                        0.99,
+                        "kv_volt_seconds_per_tick",
+                        0.0057,
+                        "ka_volt_seconds_squared_per_tick",
+                        0.0022))));
+        Rig.DrivetrainMechanism tank =
+                (Rig.DrivetrainMechanism) fitted.mechanisms().get(0);
+        Rig physical = Valid.value(Rig.of(List.of(
+                new Rig.DrivetrainMechanism(tank.name(), tank.drivetrain().runningOn(RunsOn.physical())))));
+
+        RigFile.Entry written = RigFile.entries(physical).get(0);
+
+        assertEquals(
+                RunsOn.physical(),
+                ((Rig.DrivetrainMechanism) older.mechanisms().get(0))
+                        .drivetrain()
+                        .runsOn());
+        assertEquals(6, RigFile.formatOf(physical));
+        assertEquals(null, written.texts().get("runs_on"));
+        assertEquals(null, written.numbers().get("ks_volts"));
+        assertEquals(older, physical);
+    }
+
+    @Test
+    public void aDrivetrainsFittedValuesAreGivenWhollyAndOnlyWhenItRunsOnThem() {
+        assertEquals(
+                "mechanism 1 (drivetrain): a mecanum drivetrain running on fitted values has a"
+                        + " ka_volt_seconds_squared_per_tick",
+                rejection(RigFile.read(
+                        7,
+                        List.of(aMecanum("runs_on", "fitted", "ks_volts", 0.99, "kv_volt_seconds_per_tick", 0.0057)))));
+        assertEquals(
+                "mechanism 1 (drivetrain): a tank drivetrain running on physical values has no ks_volts",
+                rejection(RigFile.read(7, List.of(aTank("ks_volts", 0.99)))));
+        assertEquals(
+                "mechanism 1 (drivetrain): kS is from 0.0 to 12.0 V, not 13.0",
+                rejection(RigFile.read(
+                        7,
+                        List.of(aMecanum(
+                                "runs_on",
+                                "fitted",
+                                "ks_volts",
+                                13,
+                                "kv_volt_seconds_per_tick",
+                                0.0057,
+                                "ka_volt_seconds_squared_per_tick",
+                                0.0022)))));
     }
 }

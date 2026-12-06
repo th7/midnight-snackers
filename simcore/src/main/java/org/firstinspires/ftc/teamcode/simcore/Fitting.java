@@ -21,6 +21,12 @@ record Fitting(double kSVolts, double kVVoltSecondsPerTick, double kAVoltSeconds
                 new Axis.At(at.place() + spun.ticks() / ticksPerPlace, spun.ticksPerSecond() / ticksPerPlace));
     }
 
+    double sped(double ticksPerSecond, MotorDrive drive, double h) {
+        return new Spin(0, ticksPerSecond)
+                .pushed(kSVolts, kVVoltSecondsPerTick, kAVoltSecondsSquaredPerTick, drive, 0, h)
+                .ticksPerSecond();
+    }
+
     double amps(RevMotor motor, MotorDrive drive, double ticksPerSecond, Stray stray) {
         if (drive instanceof MotorDrive.Driven driven) {
             return stray.torque()

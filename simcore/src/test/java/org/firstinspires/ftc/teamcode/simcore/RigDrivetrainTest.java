@@ -91,6 +91,14 @@ public class RigDrivetrainTest {
         return run(drivetrain, drivetrain.start(), drives, seconds);
     }
 
+    private static RigDrivetrain fitted(RigDrivetrain drivetrain, double kS, double kV, double kA) {
+        Map<FittedValue, Double> fit = new EnumMap<>(FittedValue.class);
+        fit.put(FittedValue.KS, kS);
+        fit.put(FittedValue.KV, kV);
+        fit.put(FittedValue.KA, kA);
+        return Valid.value(RunsOn.fitted(fit).map(drivetrain::runningOn));
+    }
+
     @Test
     public void aMecanumByDefaultHasReginaldsMotorNamesAndDirectionsWithNoImuOrDeadWheels() {
         RigDrivetrain drivetrain = RigDrivetrain.byDefault(DriveLayout.MECANUM);
@@ -211,6 +219,129 @@ public class RigDrivetrainTest {
 
         assertEquals(0, braked.forward(), 1e-6);
         assertEquals(moving.forward(), rolled.forward(), 1e-9);
+    }
+
+    @Test
+    public void
+            aMecanumOnReginaldsFrontFlywheelsFittedValuesTurnsEachWheelMotorAsThatFlywheelSpinsUnderTheSamePowerAndSupply() {
+        Feedforward front =
+                Valid.value(RobotDescription.reginalds().flywheels()).motor(Flywheels.Side.FRONT);
+        RigDrivetrain drivetrain = fitted(mecanum(values()), 2.69, 0.004084, 0.00386);
+        Power power = Valid.value(Power.of(0.8));
+        double supply = 12.5;
+        Map<DeviceName, MotorDrive> drives =
+                mecanumPowers(-0.8 * supply / 12, -0.8 * supply / 12, 0.8 * supply / 12, 0.8 * supply / 12);
+
+        RigDrivetrain.State state = drivetrain.start();
+        Spin flywheel = Spin.still();
+        for (int loop = 0; loop < 100; loop++) {
+            state = drivetrain.step(state, drives, LOOP).state();
+            flywheel = flywheel.next(front, power, supply, ZeroPower.BRAKE, LOOP);
+            assertEquals(
+                    "at loop " + loop,
+                    flywheel.ticksPerSecond(),
+                    drivetrain.count(state, named("leftBack")).ticksPerSecond(),
+                    1e-6);
+            assertEquals(
+                    "at loop " + loop,
+                    -flywheel.ticksPerSecond(),
+                    drivetrain.count(state, named("leftFront")).ticksPerSecond(),
+                    1e-6);
+            assertEquals(
+                    "at loop " + loop,
+                    flywheel.ticks(),
+                    drivetrain.count(state, named("rightBack")).ticks(),
+                    1e-3);
+        }
+    }
+
+    @Test
+    public void
+            onFittedValuesFullPowerSettlesEachWheelMotorWhereKvAndKsTakeTheWholeSupplyDrawingItsStallAmpsOverWhatIsLeft() {
+        RigDrivetrain drivetrain = fitted(mecanum(values()), 2.69, 0.004084, 0.00386);
+
+        RigDrivetrain.Stepped settled = run(drivetrain, mecanumPowers(-1, -1, 1, 1), 10);
+
+        assertEquals(
+                2279.6, drivetrain.count(settled.state(), named("leftBack")).ticksPerSecond(), 0.5);
+        assertEquals(0.9591, settled.state().forward(), 1e-4);
+        assertEquals(1.906, settled.amps().get(named("leftBack")), 0.001);
+        assertEquals(-1.906, settled.amps().get(named("leftFront")), 0.001);
+    }
+
+    @Test
+    public void onFittedValuesAWheelStillCannotSpeedItsShareOfTheDrivetrainUpFasterThanTheTraction() {
+        RigDrivetrain slipping = fitted(mecanum(values(DriveValue.TRACTION, 2)), 0, 0.004, 0.00001);
+
+        RigDrivetrain.State state =
+                run(slipping, mecanumPowers(-1, -1, 1, 1), 0.5).state();
+
+        assertEquals(1.0, state.forward(), 1e-9);
+    }
+
+    @Test
+    public void onFittedValuesADrivetrainLeftToFloatSlowsByItsKsAloneAndStops() {
+        RigDrivetrain drivetrain = fitted(mecanum(values()), 1, 0.004, 0.01);
+        RigDrivetrain.State moving =
+                run(drivetrain, mecanumPowers(-1, -1, 1, 1), 2).state();
+        Map<DeviceName, MotorDrive> floating = new HashMap<>();
+        for (DriveMotor one : drivetrain.motors()) {
+            floating.put(one.name(), MotorDrive.coasting());
+        }
+
+        RigDrivetrain.Stepped slowing = drivetrain.step(moving, floating, LOOP);
+        RigDrivetrain.State stopped = run(drivetrain, moving, floating, 20).state();
+
+        assertEquals(
+                2,
+                drivetrain.count(moving, named("leftBack")).ticksPerSecond()
+                        - drivetrain.count(slowing.state(), named("leftBack")).ticksPerSecond(),
+                1e-9);
+        assertEquals(0, slowing.amps().get(named("leftBack")), 0);
+        assertEquals(0, stopped.forward(), 0);
+    }
+
+    @Test
+    public void onFittedValuesASeedsStrayedSpeedRaisesWhereEachWheelMotorSettles() {
+        RigDrivetrain drivetrain = fitted(mecanum(values()), 0, 0.004, 0.01);
+
+        RigDrivetrain.State settled = drivetrain
+                .step(drivetrain.start(), mecanumPowers(-1, -1, 1, 1), Valid.value(Seconds.of(100)), new Stray(1, 2, 1))
+                .state();
+
+        assertEquals(6000, drivetrain.count(settled, named("leftBack")).ticksPerSecond(), 0.01);
+    }
+
+    @Test
+    public void onFittedValuesATankSideWithOneMotorDrivenAndItsSecondBrakedSettlesAtHalfTheSpeed() {
+        RigDrivetrain tank = fitted(
+                Valid.value(RigDrivetrain.of(
+                        DriveLayout.TANK, RevMotor.HD_HEX, values(), tankMotors(), Optional.empty(), List.of())),
+                0,
+                0.004,
+                0.001);
+
+        RigDrivetrain.State both = run(tank, volts("left", -1, "left2", -1, "right", 1, "right2", 1), 10)
+                .state();
+        RigDrivetrain.State half = run(tank, volts("left", -1, "left2", 0, "right", 1, "right2", 0), 10)
+                .state();
+
+        assertEquals(3000, tank.count(both, named("right")).ticksPerSecond(), 0.01);
+        assertEquals(1500, tank.count(half, named("right")).ticksPerSecond(), 0.01);
+        assertEquals(0, half.turning(), 1e-9);
+    }
+
+    @Test
+    public void aDrivetrainPutBackOnPhysicalValuesDrivesAsOneThatWasNeverFitted() {
+        RigDrivetrain never = mecanum(values());
+        RigDrivetrain back = fitted(never, 2.69, 0.004084, 0.00386).runningOn(RunsOn.physical());
+
+        assertEquals(never, back);
+        assertEquals(RunsOn.physical(), back.runsOn());
+        assertEquals(
+                run(never, mecanumPowers(-1, -1, 1, 1), 0.5).state().forward(),
+                run(back, mecanumPowers(-1, -1, 1, 1), 0.5).state().forward(),
+                0);
     }
 
     @Test

@@ -20,6 +20,7 @@ public final class RigDrivetrain {
     private final List<DriveMotor> motors;
     private final Optional<RigImu> imu;
     private final List<RigDeadWheel> deadWheels;
+    private final RunsOn runsOn;
 
     public static final class State {
         private final double x;
@@ -97,13 +98,15 @@ public final class RigDrivetrain {
             EnumMap<DriveValue, Double> values,
             List<DriveMotor> motors,
             Optional<RigImu> imu,
-            List<RigDeadWheel> deadWheels) {
+            List<RigDeadWheel> deadWheels,
+            RunsOn runsOn) {
         this.layout = layout;
         this.motor = motor;
         this.values = values;
         this.motors = motors;
         this.imu = imu;
         this.deadWheels = deadWheels;
+        this.runsOn = runsOn;
     }
 
     public static RigDrivetrain byDefault(DriveLayout layout) {
@@ -117,7 +120,8 @@ public final class RigDrivetrain {
         for (DriveValue value : DriveValue.values()) {
             values.put(value, value.byDefault());
         }
-        return new RigDrivetrain(layout, RevMotor.HD_HEX, values, List.copyOf(motors), Optional.empty(), List.of());
+        return new RigDrivetrain(
+                layout, RevMotor.HD_HEX, values, List.copyOf(motors), Optional.empty(), List.of(), RunsOn.physical());
     }
 
     public static Checked<RigDrivetrain> of(
@@ -174,8 +178,8 @@ public final class RigDrivetrain {
                         "the dead wheels are read on different encoder ports, not both on '" + wheel.port() + "'");
             }
         }
-        return Checked.ok(
-                new RigDrivetrain(layout, motor, values, List.copyOf(ordered), imu, List.copyOf(byPlace.values())));
+        return Checked.ok(new RigDrivetrain(
+                layout, motor, values, List.copyOf(ordered), imu, List.copyOf(byPlace.values()), RunsOn.physical()));
     }
 
     public DriveLayout layout() {
@@ -200,6 +204,14 @@ public final class RigDrivetrain {
 
     public List<RigDeadWheel> deadWheels() {
         return deadWheels;
+    }
+
+    public RunsOn runsOn() {
+        return runsOn;
+    }
+
+    public RigDrivetrain runningOn(RunsOn changed) {
+        return new RigDrivetrain(layout, motor, values, motors, imu, deadWheels, changed);
     }
 
     public Optional<RigDeadWheel> deadWheel(DeadWheelPlace place) {
@@ -244,10 +256,17 @@ public final class RigDrivetrain {
             double speed = contact.speed(now.forward, now.left, now.turning);
             for (DriveMotor one : contact.motors()) {
                 MotorDrive drive = drives.getOrDefault(one.name(), MotorDrive.driven(0));
-                double turning = one.direction().sign() * speed * gearOverRadius();
-                amps.put(
-                        one.name(),
-                        drive instanceof MotorDrive.Driven driven ? stray.amps(motor, driven.volts(), turning) : 0.0);
+                double rolling = one.direction().sign() * speed;
+                if (runsOn instanceof RunsOn.Fitted fitted) {
+                    amps.put(
+                            one.name(),
+                            Fitting.of(fitted.feedforward(), stray)
+                                    .amps(motor, drive, rolling * ticksPerMetre(), stray));
+                } else if (drive instanceof MotorDrive.Driven driven) {
+                    amps.put(one.name(), stray.amps(motor, driven.volts(), rolling * gearOverRadius()));
+                } else {
+                    amps.put(one.name(), 0.0);
+                }
             }
         }
         return new Stepped(now, amps);
@@ -268,8 +287,7 @@ public final class RigDrivetrain {
         for (Contact contact : contacts()) {
             for (DriveMotor one : contact.motors()) {
                 if (one.name().equals(port)) {
-                    double ticksPerMetre =
-                            one.direction().sign() * gearOverRadius() * motor.countsPerTurn() / WHOLE_TURN;
+                    double ticksPerMetre = one.direction().sign() * ticksPerMetre();
                     return new Count(
                             state.rolled(one.slot()) * ticksPerMetre,
                             contact.speed(state.forward, state.left, state.turning) * ticksPerMetre);
@@ -294,21 +312,9 @@ public final class RigDrivetrain {
         double aroundSquared = 0;
         for (Contact contact : contacts) {
             double speed = contact.speed(state.forward, state.left, state.turning);
-            double pushed = 0;
-            double held = 0;
-            for (DriveMotor one : contact.motors()) {
-                MotorDrive drive = drives.getOrDefault(one.name(), MotorDrive.driven(0));
-                if (drive instanceof MotorDrive.Driven driven) {
-                    pushed += one.direction().sign() * gearOverRadius * stray.torque(motor, driven.volts(), 0);
-                    held += damping;
-                }
-            }
-            double asked = pushed / share;
-            if (held > 0) {
-                double settled = pushed / held;
-                double after = settled + (speed - settled) * StrictMath.exp(-held * h / share);
-                asked = (after - speed) / h;
-            }
+            double asked = runsOn instanceof RunsOn.Fitted fitted
+                    ? fitted(contact, speed, drives, h, Fitting.of(fitted.feedforward(), stray))
+                    : physical(contact, speed, drives, h, stray, share, damping);
             double given = traction.gives(asked / METRES_PER_INCH) * METRES_PER_INCH;
             ahead += contact.ahead() * given;
             aheadSquared += contact.ahead() * contact.ahead();
@@ -350,6 +356,43 @@ public final class RigDrivetrain {
                 deadWheels);
     }
 
+    private double physical(
+            Contact contact,
+            double speed,
+            Map<DeviceName, MotorDrive> drives,
+            double h,
+            Stray stray,
+            double share,
+            double damping) {
+        double pushed = 0;
+        double held = 0;
+        for (DriveMotor one : contact.motors()) {
+            MotorDrive drive = drives.getOrDefault(one.name(), MotorDrive.driven(0));
+            if (drive instanceof MotorDrive.Driven driven) {
+                pushed += one.direction().sign() * gearOverRadius() * stray.torque(motor, driven.volts(), 0);
+                held += damping;
+            }
+        }
+        if (held > 0) {
+            double settled = pushed / held;
+            double after = settled + (speed - settled) * StrictMath.exp(-held * h / share);
+            return (after - speed) / h;
+        }
+        return pushed / share;
+    }
+
+    private double fitted(
+            Contact contact, double speed, Map<DeviceName, MotorDrive> drives, double h, Fitting fitting) {
+        double ticksPerMetre = ticksPerMetre();
+        double gained = 0;
+        for (DriveMotor one : contact.motors()) {
+            double sign = one.direction().sign();
+            MotorDrive drive = drives.getOrDefault(one.name(), MotorDrive.driven(0));
+            gained += sign * fitting.sped(sign * speed * ticksPerMetre, drive, h) / ticksPerMetre - speed;
+        }
+        return gained / StrictMath.max(1, contact.motors().size()) / h;
+    }
+
     private List<Contact> contacts() {
         List<Contact> contacts = new ArrayList<>();
         if (layout == DriveLayout.MECANUM) {
@@ -376,6 +419,10 @@ public final class RigDrivetrain {
         return layout.kind().label().toLowerCase(Locale.ROOT);
     }
 
+    private double ticksPerMetre() {
+        return gearOverRadius() * motor.countsPerTurn() / WHOLE_TURN;
+    }
+
     private double gearOverRadius() {
         return value(DriveValue.GEAR_RATIO) / (value(DriveValue.WHEEL_DIAMETER) / 2);
     }
@@ -388,7 +435,8 @@ public final class RigDrivetrain {
                 && values.equals(that.values)
                 && motors.equals(that.motors)
                 && imu.equals(that.imu)
-                && deadWheels.equals(that.deadWheels);
+                && deadWheels.equals(that.deadWheels)
+                && runsOn.equals(that.runsOn);
     }
 
     @Override
@@ -399,6 +447,6 @@ public final class RigDrivetrain {
     @Override
     public String toString() {
         return "a " + called(layout) + " on " + motor.label() + " " + motors + " " + values
-                + imu.map(one -> " with an IMU " + one).orElse("") + " " + deadWheels;
+                + imu.map(one -> " with an IMU " + one).orElse("") + " " + deadWheels + " on " + runsOn;
     }
 }
