@@ -872,7 +872,11 @@ if it has one, and each tick also carries the battery's voltage and the loop's
 period, and a child below 18 is refused a run on a seed or on a rig whose
 **conditions** are changed, with the fix. From version 19 a child runs a
 mechanism on **fitted values**, and a child below 19 is refused a rig with one, with
-the fix: pull `develop`, or put the mechanism back on physical values. Only the bench and its child speak this protocol: the browser's page
+the fix: pull `develop`, or put the mechanism back on physical values.
+From version 20 each tick also carries
+every drivetrain's pose, velocity and turn rate and each of its motors' power,
+current and whether it is busy, and a child below 20 is refused a rig holding a
+**drivetrain**, with the fix. Only the bench and its child speak this protocol: the browser's page
 is reloaded when it changes, so it is never versioned. A tick's
 line is also the form the replay page reads, so a run the bench knows
 only by its lines is the same page the child wrote from its own
@@ -2210,8 +2214,8 @@ not a rig's.
 **Mechanism kind** — What a rig's mechanism is built from: a mecanum or tank
 drivetrain, an arm, a lift, a roller, a positional servo or a continuous servo,
 each with the sensors it may carry.
-The bench offers the **arm**, the **lift**, the **roller**, the **positional
-servo** and the **continuous servo** so far.
+The bench runs all of them; the **Rig tab** offers the **arm**, the **lift**, the
+**roller**, the **positional servo** and the **continuous servo** so far.
 
 **Arm** — A **mechanism kind**: a rigid arm on a pivot, turned through a gear
 ratio by one REV motor, the HD Hex bare or the Core Hex, modeled from REV's
@@ -2258,6 +2262,41 @@ the SDK writes as 2400 µs, turns it at nine tenths of full speed. Its values ar
 its full speed in rpm and which way a longer pulse turns it. Classes:
 `ContinuousServo`, `ContinuousServoValue`, `Spinner`.
 
+**Drivetrain** — A **mechanism kind**, mecanum or tank, on an **endless floor**:
+four mecanum wheels, or one or two motors a side on a tank, each motor configured
+under its own name with which way positive power drives its wheel with the
+motor's direction left forward, all one REV motor through one gear ratio. Its
+values are the motor, the gear ratio, the wheel diameter, the mass, the track
+width, the wheelbase and the **traction**. A rig holds one drivetrain at most,
+and one with two is refused naming the rule. It may carry an **IMU** and a
+parallel and a perpendicular **dead wheel**. Each motor's encoder counts its
+wheel's roll as on an arm, unless a dead wheel is read on its port. Classes:
+`RigDrivetrain`, `DriveLayout`, `DriveSlot`, `DriveMotor`, `DriveDirection`,
+`DriveValue`.
+
+**Endless floor** — What a rig's **drivetrain** drives on: flat, with no walls,
+no field and no other robot. Each wheel rolls along the floor as the drivetrain
+moves, its motor pulling it toward the speed its power and supply allow, and a
+wheel asked to change speed faster than the **traction** lets it slips: the
+drivetrain gets only what traction gives. Its pose starts at the origin facing
+along x, heading counterclockwise positive.
+
+**Traction** — On the **endless floor**, the most a wheel's speed along the floor
+can change in a second, in m/s², before it slips. Class: `Traction`.
+
+**IMU** — On a rig's **drivetrain**, the hub's IMU, configured under its own name
+and read through the SDK's `IMU`, the hub mounted with its logo and USB ports
+facing as the rig says: it reads the drivetrain's turn as `FakeImu` does, so the
+code must initialize it with the mounting it is on. Class: `RigImu`.
+
+**Rig dead wheel** — On a rig's **drivetrain**, a parallel or perpendicular
+**dead wheel** read on one of the drivetrain's motors' encoder ports, in place of
+that motor's own count: its inches per tick, its offset from the center and
+whether it counts up or down as the drivetrain goes forward or left, with its
+port's motor direction left forward, read by the rules of the **directions**. No
+two are on one port. Classes: `RigDeadWheel`, `DeadWheelPlace`, `DeadWheelValue`,
+`DeadWheelCount`, `DeadWheels`.
+
 **Limit switch** — A REV Touch Sensor an **arm** or a **lift** may carry at
 either stop, configured under its own name and read through the SDK's
 `TouchSensor`: `isPressed()` is true while its mechanism is at that stop and
@@ -2300,7 +2339,19 @@ physical values. From format 4 a rig may also hold its **conditions**, as
 "drain_v_per_s", "loop_s", "loop_spread", "shortest_loop_s", "hiccup_chance",
 "shortest_hiccup_s", "longest_hiccup_s", "spread"}`, any left out taking its value
 as built, and a rig whose conditions are all as built is written in the format its
-mechanisms need; a rig with a mechanism on fitted values is written in format 5. A file in a format
+mechanisms need; a rig with a mechanism on fitted values is written in format 5. From format 6 a rig may hold one **drivetrain**, `{"kind":
+"mecanum", "name", "motor", "left_front", "left_front_direction", "right_front",
+"right_front_direction", "left_back", "left_back_direction", "right_back",
+"right_back_direction", "gear_ratio", "wheel_diameter_m", "mass_kg",
+"track_width_m", "wheelbase_m", "traction_m_s2"}` or `{"kind": "tank", "name",
+"motor", "left", "left_direction", "right", "right_direction", …}` with an
+optional `"left_second"` and `"right_second"` with their directions, each
+direction `"drives_forward"` or `"drives_backward"`; either may add an IMU as
+`"imu", "imu_logo", "imu_usb"` and each dead wheel as `"<place>_port",
+"<place>_direction", "<place>_in_per_tick", "<place>_offset_m"`, `<place>` being
+`parallel` or `perpendicular` and its direction `"counts_up"` or
+`"counts_down"`, each group whole or not at all. A rig with a drivetrain is
+written in format 6. A file in a format
 newer than this build reads is refused, naming its format, and is listed as one
 that cannot be read; every value is checked against its range as
 the file is read, so a rig the core holds is always one it can run. Its name is
@@ -2355,7 +2406,9 @@ arm's and lift's motor written and read through its hub port as on the robot,
 `RUN_TO_POSITION` included, which the **hub** runs on a rig and refuses on
 Reginald, and each **limit switch** read as a touch sensor, each roller's motor as an arm's,
 each **positional servo** as a `Servo` and each **continuous servo** as a
-`CRServo` in the hardware map, heard by the pulse the SDK writes. It is no
+`CRServo` in the hardware map, heard by the pulse the SDK writes, and each
+**drivetrain**'s motors as an arm's, its **IMU** as an `IMU` and its **rig dead
+wheels** on their ports. It is no
 match, so it has no period, and goes on until the op mode ends or Stop. Classes:
 `SimRig`, `RigWorld`, `Stray`, `SimWorld`, `StartPoses`.
 

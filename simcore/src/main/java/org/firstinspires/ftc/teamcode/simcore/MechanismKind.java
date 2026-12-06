@@ -18,7 +18,16 @@ public enum MechanismKind {
     CONTINUOUS_SERVO(
             "Continuous servo",
             "A REV Smart Robot Servo in continuous mode, which the code drives as a CRServo: 1500 microseconds holds it"
-                    + " still and 2500 turn it at full speed.");
+                    + " still and 2500 turn it at full speed."),
+
+    MECANUM(
+            "Mecanum drivetrain",
+            "Four motors, each through a gear ratio, turn four mecanum wheels that drive, strafe and turn it on an"
+                    + " endless floor."),
+    TANK(
+            "Tank drivetrain",
+            "One or two motors a side, through a gear ratio, turn the wheels of each side to drive and turn it on an"
+                    + " endless floor.");
 
     public record Direction(String asked, String says) {}
 
@@ -45,8 +54,16 @@ public enum MechanismKind {
         return name().toLowerCase(Locale.ROOT);
     }
 
+    public String nameByDefault() {
+        return drivetrain() ? "drivetrain" : asked();
+    }
+
     public String label() {
         return label;
+    }
+
+    public boolean drivetrain() {
+        return this == MECANUM || this == TANK;
     }
 
     public String says() {
@@ -61,6 +78,7 @@ public enum MechanismKind {
                     case ROLLER -> RollerValue.values();
                     case SERVO -> PositionServoValue.values();
                     case CONTINUOUS_SERVO -> ContinuousServoValue.values();
+                    case MECANUM, TANK -> DriveValue.values();
                 };
         List<MechanismValue> settings = new ArrayList<>();
         for (MechanismValue value : each) {
@@ -71,7 +89,7 @@ public enum MechanismKind {
 
     public boolean turnedByAMotor() {
         return switch (this) {
-            case ARM, LIFT, ROLLER -> true;
+            case ARM, LIFT, ROLLER, MECANUM, TANK -> true;
             case SERVO, CONTINUOUS_SERVO -> false;
         };
     }
@@ -79,7 +97,7 @@ public enum MechanismKind {
     public boolean stopsAtLimitSwitches() {
         return switch (this) {
             case ARM, LIFT -> true;
-            case ROLLER, SERVO, CONTINUOUS_SERVO -> false;
+            case ROLLER, SERVO, CONTINUOUS_SERVO, MECANUM, TANK -> false;
         };
     }
 
@@ -93,6 +111,11 @@ public enum MechanismKind {
             }
             case ROLLER, SERVO, CONTINUOUS_SERVO -> {
                 for (TurnDirection direction : TurnDirection.values()) {
+                    directions.add(new Direction(direction.asked(), direction.says()));
+                }
+            }
+            case MECANUM, TANK -> {
+                for (DriveDirection direction : DriveDirection.values()) {
                     directions.add(new Direction(direction.asked(), direction.says()));
                 }
             }

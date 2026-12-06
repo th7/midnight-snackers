@@ -17,6 +17,8 @@ import org.firstinspires.ftc.teamcode.simcore.Constant;
 import org.firstinspires.ftc.teamcode.simcore.Constants;
 import org.firstinspires.ftc.teamcode.simcore.DeviceName;
 import org.firstinspires.ftc.teamcode.simcore.Directions;
+import org.firstinspires.ftc.teamcode.simcore.DriveLayout;
+import org.firstinspires.ftc.teamcode.simcore.DriveSlot;
 import org.firstinspires.ftc.teamcode.simcore.EncoderReads;
 import org.firstinspires.ftc.teamcode.simcore.Facing;
 import org.firstinspires.ftc.teamcode.simcore.Field;
@@ -458,6 +460,64 @@ public class SimRunStreamTest {
     }
 
     @Test
+    public void aChildThatRunsADrivetrainSpeaksProtocolTwenty() {
+        assertEquals(20, SimRunStream.DRIVETRAIN_PROTOCOL);
+        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.DRIVETRAIN_PROTOCOL);
+    }
+
+    @Test
+    public void aChildFromBeforeDrivetrainsIsRefusedARigWithOneButStillRunsARigWithAServo() {
+        int older = SimRunStream.DRIVETRAIN_PROTOCOL - 1;
+        SimDriverStation.Placement.OnARig driving = new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of("drive-test")), SimRigTest.aMecanumWithAnImuAndDeadWheels());
+        SimDriverStation.Placement.OnARig turning = new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of("servo-test")), SimRigTest.aRollerAWristAndASpinner());
+
+        SimRunStream.Handshake withADrivetrain = SimRunStream.handshake(SimRunStream.helloOf(older), driving);
+        SimRunStream.Handshake withAServo = SimRunStream.handshake(SimRunStream.helloOf(older), turning);
+        SimRunStream.Handshake beforeLifts =
+                SimRunStream.handshake(SimRunStream.helloOf(SimRunStream.LIFT_PROTOCOL - 1), driving);
+
+        assertEquals(SimRunStream.Outcome.cannotRunADrivetrain(older), withADrivetrain.outcome);
+        assertTrue(withADrivetrain.outcome, withADrivetrain.outcome.startsWith("wrong protocol"));
+        assertTrue(
+                withADrivetrain.message,
+                withADrivetrain.message.contains("protocol " + SimRunStream.DRIVETRAIN_PROTOCOL));
+        assertTrue(withADrivetrain.message, withADrivetrain.message.contains("Pull develop"));
+        assertNull("a refused run is sent nothing", withADrivetrain.startLine);
+        assertFalse(withAServo.message, withAServo.refused());
+        assertEquals(SimRunStream.Outcome.cannotRunADrivetrain(SimRunStream.LIFT_PROTOCOL - 1), beforeLifts.outcome);
+    }
+
+    @Test
+    public void aTickOnARigCarriesTheDrivetrainsPoseVelocityAndEachMotor() {
+        Heard heard = new Heard();
+        SimRecording.Tick onARig = SimRecording.Tick.at(0.5, new Pose2d(0, 0, 0), "", new double[0], List.of())
+                .onARig(
+                        new RigWorld.Readings(List.of(new RigWorld.DrivetrainReading(
+                                Valid.value(MechanismName.of("drivetrain")),
+                                DriveLayout.TANK,
+                                1.23456,
+                                -0.5,
+                                90.12345,
+                                0.25,
+                                0,
+                                -12.5,
+                                List.of(new RigWorld.DriveMotorReading(
+                                        Valid.value(DeviceName.of("left")), DriveSlot.LEFT, 0.75, 2.5, false))))),
+                        List.of())
+                .tick();
+
+        SimRunStream.accept(SimRunStream.tick(onARig), heard);
+
+        assertEquals(
+                "[{\"name\":\"drivetrain\",\"kind\":\"tank\",\"x\":1.235,\"y\":-0.5,\"headingDeg\":90.123,"
+                        + "\"forward\":0.25,\"left\":0.0,\"degPerS\":-12.5,\"motors\":[{\"name\":\"left\","
+                        + "\"slot\":\"left\",\"power\":0.75,\"amps\":2.5,\"busy\":false}]}]",
+                heard.ticks.get(0).getAsJsonObject("rig").get("drivetrains").toString());
+    }
+
+    @Test
     public void aTickOnARigCarriesTheBatteryVoltageAndTheLoopPeriod() {
         Heard heard = new Heard();
         SimRecording.Tick onARig = SimRecording.Tick.at(0.5, new Pose2d(0, 0, 0), "", new double[0], List.of())
@@ -581,7 +641,7 @@ public class SimRunStreamTest {
                 "{\"arms\":[],\"lifts\":[],\"switches\":[],\"rollers\":[{\"name\":\"roller\",\"motor\":\"roller\","
                         + "\"deg\":-12.346,\"rpm\":1199.988,\"power\":1.0,\"amps\":0.0,\"busy\":false}],\"servos\":[{\"name\":\"wrist\","
                         + "\"servo\":\"wrist\",\"commandedDeg\":0.0,\"deg\":-29.988}],\"crservos\":[{\"name\":\"spinner\","
-                        + "\"servo\":\"spinner\",\"us\":2400.0,\"rpm\":90.0,\"deg\":123.457}],\"volts\":12.0,\"loopS\":0.02,\"idled\":[]}",
+                        + "\"servo\":\"spinner\",\"us\":2400.0,\"rpm\":90.0,\"deg\":123.457}],\"drivetrains\":[],\"volts\":12.0,\"loopS\":0.02,\"idled\":[]}",
                 heard.ticks.get(0).getAsJsonObject("rig").toString());
     }
 
@@ -615,7 +675,7 @@ public class SimRunStreamTest {
                 "{\"arms\":[],\"lifts\":[{\"name\":\"lift\",\"motor\":\"lift\",\"m\":0.123,\"mPerS\":-0.057,"
                         + "\"power\":-0.5,\"amps\":1.5,\"stop\":\"none\",\"busy\":true}],\"switches\":[{\"name\":\"liftDown\","
                         + "\"mechanism\":\"lift\",\"at\":\"lower\",\"pressed\":false}],\"rollers\":[],\"servos\":[],"
-                        + "\"crservos\":[],\"volts\":12.0,\"loopS\":0.02,\"idled\":[]}",
+                        + "\"crservos\":[],\"drivetrains\":[],\"volts\":12.0,\"loopS\":0.02,\"idled\":[]}",
                 heard.ticks.get(0).getAsJsonObject("rig").toString());
     }
 
@@ -648,7 +708,7 @@ public class SimRunStreamTest {
         assertEquals(
                 "{\"arms\":[{\"name\":\"arm\",\"motor\":\"arm\",\"deg\":12.346,\"degPerS\":-45.679,"
                         + "\"power\":0.5,\"amps\":3.21,\"stop\":\"none\",\"busy\":true}],\"lifts\":[],\"switches\":[],"
-                        + "\"rollers\":[],\"servos\":[],\"crservos\":[],\"volts\":12.0,\"loopS\":0.02,\"idled\":[\"DcMotorEx leftFront\"]}",
+                        + "\"rollers\":[],\"servos\":[],\"crservos\":[],\"drivetrains\":[],\"volts\":12.0,\"loopS\":0.02,\"idled\":[\"DcMotorEx leftFront\"]}",
                 tick.getAsJsonObject("rig").toString());
     }
 

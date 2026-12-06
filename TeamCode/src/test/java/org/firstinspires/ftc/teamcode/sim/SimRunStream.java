@@ -95,6 +95,11 @@ public final class SimRunStream {
                     + FITTED_PROTOCOL;
         }
 
+        public static String cannotRunADrivetrain(int childProtocol) {
+            return "wrong protocol: the simulator speaks " + childProtocol
+                    + " and cannot run a rig with a drivetrain; that needs " + DRIVETRAIN_PROTOCOL;
+        }
+
         public static String couldNotStartChild() {
             return "could not start the child JVM";
         }
@@ -173,7 +178,7 @@ public final class SimRunStream {
         }
     }
 
-    public static final int PROTOCOL = 19;
+    public static final int PROTOCOL = 20;
 
     public static final int OLDEST_PROTOCOL_READ = 1;
 
@@ -188,6 +193,7 @@ public final class SimRunStream {
     public static final int CONDITIONS_PROTOCOL = 18;
 
     public static final int FITTED_PROTOCOL = 19;
+    public static final int DRIVETRAIN_PROTOCOL = 20;
 
     public static final class WrongProtocol extends RuntimeException {
         public final int childProtocol;
@@ -288,6 +294,19 @@ public final class SimRunStream {
                             + protocol
                             + ", which runs an op mode only on the field; running one on a rig needs protocol "
                             + RIG_PROTOCOL
+                            + ": the sources are older than the server. Pull develop.");
+        }
+        if (placement instanceof SimDriverStation.Placement.OnARig drivetrainRig
+                && protocol < DRIVETRAIN_PROTOCOL
+                && RigFile.formatOf(drivetrainRig.rig()) >= RigFile.DRIVETRAIN_FORMAT) {
+            return new Handshake(
+                    protocol,
+                    null,
+                    Outcome.cannotRunADrivetrain(protocol),
+                    "the simulator in these sources speaks protocol "
+                            + protocol
+                            + ", which runs a rig without a drivetrain; this rig has one, which needs protocol "
+                            + DRIVETRAIN_PROTOCOL
                             + ": the sources are older than the server. Pull develop.");
         }
         if (placement instanceof SimDriverStation.Placement.OnARig onARig
@@ -557,6 +576,31 @@ public final class SimRunStream {
             crservos.add(servo);
         }
         rig.add("crservos", crservos);
+        JsonArray drivetrains = new JsonArray();
+        for (RigWorld.DrivetrainReading reading : onARig.readings().drivetrains()) {
+            JsonObject drivetrain = new JsonObject();
+            drivetrain.addProperty("name", reading.name().name());
+            drivetrain.addProperty("kind", reading.layout().kind().asked());
+            drivetrain.add("x", GSON.toJsonTree(reading.x()));
+            drivetrain.add("y", GSON.toJsonTree(reading.y()));
+            drivetrain.add("headingDeg", GSON.toJsonTree(reading.headingDegrees()));
+            drivetrain.add("forward", GSON.toJsonTree(reading.forward()));
+            drivetrain.add("left", GSON.toJsonTree(reading.left()));
+            drivetrain.add("degPerS", GSON.toJsonTree(reading.degreesPerSecond()));
+            JsonArray motors = new JsonArray();
+            for (RigWorld.DriveMotorReading motor : reading.motors()) {
+                JsonObject one = new JsonObject();
+                one.addProperty("name", motor.name().name());
+                one.addProperty("slot", motor.slot().asked());
+                one.add("power", GSON.toJsonTree(motor.power()));
+                one.add("amps", GSON.toJsonTree(motor.amps()));
+                one.addProperty("busy", motor.busy());
+                motors.add(one);
+            }
+            drivetrain.add("motors", motors);
+            drivetrains.add(drivetrain);
+        }
+        rig.add("drivetrains", drivetrains);
         rig.add("volts", GSON.toJsonTree(onARig.readings().volts()));
         rig.add("loopS", GSON.toJsonTree(onARig.readings().loopSeconds()));
         rig.add("idled", GSON.toJsonTree(onARig.idled()));

@@ -220,7 +220,7 @@ public class SimRigsTest {
 
         assertEquals(List.of("newer"), named(json(rigs.listing())));
         String said = RIGS.resolve("newer.json")
-                + ": this rig is in format 99, newer than the 5 this simulator reads: pull develop";
+                + ": this rig is in format 99, newer than the 6 this simulator reads: pull develop";
         assertEquals(said, rig.get("refused").getAsString());
         assertEquals(said, ((Checked.Rejected<Rig>) rigs.rig("newer")).rule());
     }

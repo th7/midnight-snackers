@@ -69,6 +69,48 @@ public class RigFileTest {
         return new RigFile.Entry(texts, numbers);
     }
 
+    private static RigFile.Entry aMecanum(Object... changed) {
+        Map<String, String> texts = new LinkedHashMap<>();
+        texts.put("kind", "mecanum");
+        texts.put("name", "drivetrain");
+        texts.put("motor", "REV HD Hex (bare)");
+        texts.put("left_front", "leftFront");
+        texts.put("left_front_direction", "drives_backward");
+        texts.put("right_front", "rightFront");
+        texts.put("right_front_direction", "drives_backward");
+        texts.put("left_back", "leftBack");
+        texts.put("left_back_direction", "drives_forward");
+        texts.put("right_back", "rightBack");
+        texts.put("right_back_direction", "drives_forward");
+        Map<String, Double> numbers = new LinkedHashMap<>();
+        numbers.put("gear_ratio", 20.0);
+        numbers.put("wheel_diameter_m", 0.075);
+        numbers.put("mass_kg", 15.0);
+        numbers.put("track_width_m", 0.35);
+        numbers.put("wheelbase_m", 0.3);
+        numbers.put("traction_m_s2", 8.0);
+        return entry(texts, numbers, changed);
+    }
+
+    private static RigFile.Entry aTank(Object... changed) {
+        Map<String, String> texts = new LinkedHashMap<>();
+        texts.put("kind", "tank");
+        texts.put("name", "drivetrain");
+        texts.put("motor", "REV HD Hex (bare)");
+        texts.put("left", "left");
+        texts.put("left_direction", "drives_backward");
+        texts.put("right", "right");
+        texts.put("right_direction", "drives_forward");
+        Map<String, Double> numbers = new LinkedHashMap<>();
+        numbers.put("gear_ratio", 20.0);
+        numbers.put("wheel_diameter_m", 0.075);
+        numbers.put("mass_kg", 15.0);
+        numbers.put("track_width_m", 0.35);
+        numbers.put("wheelbase_m", 0.3);
+        numbers.put("traction_m_s2", 8.0);
+        return entry(texts, numbers, changed);
+    }
+
     private static RigFile.Entry entry(Map<String, String> texts, Map<String, Double> numbers, Object... changed) {
         for (int i = 0; i < changed.length; i += 2) {
             String key = (String) changed[i];
@@ -165,6 +207,129 @@ public class RigFileTest {
     }
 
     @Test
+    public void aMecanumWithAnImuAndBothDeadWheelsIsReadAndWrittenBackInTheSixthFormat() {
+        RigFile.Entry entry = aMecanum(
+                "imu",
+                "imu",
+                "imu_logo",
+                "RIGHT",
+                "imu_usb",
+                "UP",
+                "parallel_port",
+                "rightBack",
+                "parallel_direction",
+                "counts_down",
+                "parallel_in_per_tick",
+                0.0005,
+                "parallel_offset_m",
+                -0.01,
+                "perpendicular_port",
+                "leftFront",
+                "perpendicular_direction",
+                "counts_up",
+                "perpendicular_in_per_tick",
+                0.0006,
+                "perpendicular_offset_m",
+                -0.09);
+
+        Rig rig = Valid.value(RigFile.read(6, List.of(entry)));
+
+        RigDrivetrain drivetrain = ((Rig.DrivetrainMechanism) rig.mechanisms().get(0)).drivetrain();
+        assertEquals(DriveLayout.MECANUM, drivetrain.layout());
+        assertEquals(
+                Optional.of(new RigImu(
+                        Valid.value(DeviceName.of("imu")), Valid.value(HubMounting.of(Facing.RIGHT, Facing.UP)))),
+                drivetrain.imu());
+        assertEquals(
+                Optional.of(Valid.value(RigDeadWheel.of(
+                        DeadWheelPlace.PERPENDICULAR,
+                        Valid.value(DeviceName.of("leftFront")),
+                        0.0006,
+                        -0.09,
+                        DeadWheelCount.COUNTS_UP))),
+                drivetrain.deadWheel(DeadWheelPlace.PERPENDICULAR));
+        assertEquals(6, RigFile.formatOf(rig));
+        assertEquals(rig, Valid.value(RigFile.read(RigFile.FORMAT, RigFile.entries(rig))));
+        assertEquals(
+                new java.util.HashSet<>(entry.texts().entrySet()),
+                new java.util.HashSet<>(RigFile.entries(rig).get(0).texts().entrySet()));
+        assertEquals(entry.numbers(), RigFile.entries(rig).get(0).numbers());
+    }
+
+    @Test
+    public void aTankWithASecondMotorOnEachSideIsReadAndWrittenBack() {
+        RigFile.Entry entry = aTank(
+                "left_second",
+                "left2",
+                "left_second_direction",
+                "drives_backward",
+                "right_second",
+                "right2",
+                "right_second_direction",
+                "drives_forward");
+
+        Rig rig = Valid.value(RigFile.read(6, List.of(entry)));
+
+        assertEquals(
+                4,
+                ((Rig.DrivetrainMechanism) rig.mechanisms().get(0))
+                        .drivetrain()
+                        .motors()
+                        .size());
+        assertEquals(rig, Valid.value(RigFile.read(RigFile.FORMAT, RigFile.entries(rig))));
+    }
+
+    @Test
+    public void aDrivetrainsSensorOrSecondMotorIsGivenWholeOrNotAtAll() {
+        assertEquals(
+                "mechanism 1 (drivetrain): a tank drivetrain has a left_second_direction with its left_second",
+                rejection(RigFile.read(6, List.of(aTank("left_second", "left2")))));
+        assertEquals(
+                "mechanism 1 (drivetrain): a mecanum drivetrain has a imu_usb with its imu",
+                rejection(RigFile.read(6, List.of(aMecanum("imu", "imu", "imu_logo", "RIGHT")))));
+        assertEquals(
+                "mechanism 1 (drivetrain): a mecanum drivetrain has a parallel_direction with its parallel_port",
+                rejection(RigFile.read(
+                        5,
+                        List.of(aMecanum(
+                                "parallel_port",
+                                "rightBack",
+                                "parallel_in_per_tick",
+                                0.0005,
+                                "parallel_offset_m",
+                                0)))));
+        assertEquals(
+                "mechanism 1 (drivetrain): a mecanum drivetrain has no left_second",
+                rejection(RigFile.read(6, List.of(aMecanum("left_second", "left2")))));
+    }
+
+    @Test
+    public void aDrivetrainsValuesAreCheckedAsItIsRead() {
+        assertEquals(
+                "mechanism 1 (drivetrain): left_front_direction: a wheel's direction is drives_forward or"
+                        + " drives_backward, not 'up'",
+                rejection(RigFile.read(6, List.of(aMecanum("left_front_direction", "up")))));
+        assertEquals(
+                "mechanism 1 (drivetrain): a mecanum drivetrain has a traction_m_s2",
+                rejection(RigFile.read(6, List.of(aMecanum("traction_m_s2", null)))));
+        assertEquals(
+                "mechanism 1 (drivetrain): the hub's logo and its USB ports face along different axes, not UP and"
+                        + " DOWN, not LEFT and RIGHT, not FORWARD and BACKWARD: the logo faces UP and the USB ports DOWN",
+                rejection(RigFile.read(6, List.of(aMecanum("imu", "imu", "imu_logo", "UP", "imu_usb", "DOWN")))));
+        assertEquals(
+                "mechanism 1 (drivetrain): a mecanum drivetrain's gear_ratio is a number, not 'twenty'",
+                rejection(RigFile.read(6, List.of(aMecanum("gear_ratio", "twenty")))));
+    }
+
+    @Test
+    public void aRigWithTwoDrivetrainsIsRefusedNamingTheRule() {
+        assertEquals(
+                "a rig holds one drivetrain at most, not two: drivetrain and tank",
+                rejection(RigFile.read(
+                        5, List.of(aMecanum(), aTank("name", "tank", "left", "tankLeft", "right", "tankRight")))));
+    }
+
+    @Test
     public void aLiftWithALimitSwitchAtItsLowerStopIsReadAndWrittenBack() {
         Rig rig = Valid.value(RigFile.read(2, List.of(aLift("spool_diameter_m", 0.03, "lower_switch", "liftDown"))));
 
@@ -193,7 +358,7 @@ public class RigFileTest {
 
     @Test
     public void aRigOfArmsWithoutSwitchesIsWrittenInTheFirstFormatSoASimulatorFromBeforeLiftsStillReadsIt() {
-        assertEquals(5, RigFile.FORMAT);
+        assertEquals(6, RigFile.FORMAT);
         assertEquals(1, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm())))));
         assertEquals(2, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm("lower_switch", "armDown"))))));
         assertEquals(2, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm(), aLift())))));
@@ -248,8 +413,8 @@ public class RigFileTest {
     @Test
     public void aFileStampedWithAFormatNewerThanAnyThisSimulatorReadsIsRefusedNamingTheVersion() {
         assertEquals(
-                "this rig is in format 6, newer than the 5 this simulator reads: pull develop",
-                rejection(RigFile.read(6, List.of(anArm()))));
+                "this rig is in format 7, newer than the 6 this simulator reads: pull develop",
+                rejection(RigFile.read(7, List.of(anArm()))));
         assertEquals("a rig's format is a whole number from 1, not 0.5", rejection(RigFile.read(0.5, List.of())));
         assertEquals(
                 "a rig's format is a whole number from 1, not NaN", rejection(RigFile.read(Double.NaN, List.of())));
@@ -258,7 +423,8 @@ public class RigFileTest {
     @Test
     public void aMechanismOfAKindNoRigHasIsRefusedNamingTheKinds() {
         assertEquals(
-                "mechanism 1: a mechanism's kind is arm, lift, roller, servo, continuous_servo, not 'trebuchet'",
+                "mechanism 1: a mechanism's kind is arm, lift, roller, servo, continuous_servo, mecanum, tank, not"
+                        + " 'trebuchet'",
                 rejection(RigFile.read(1, List.of(anArm("kind", "trebuchet")))));
     }
 
@@ -366,6 +532,13 @@ public class RigFileTest {
         assertEquals(13.8, all.numbers().get("freshest_v"), 0);
         assertEquals(0.1, all.numbers().get("spread"), 0);
         assertEquals(11, all.numbers().size());
+    }
+
+    @Test
+    public void aRigWithADrivetrainAndChangedConditionsIsInTheDrivetrainsFormat() {
+        Rig sagging = Valid.value(RigFile.read(6, conditions("resistance_ohm", 0.3), List.of(aMecanum())));
+
+        assertEquals(6, RigFile.formatOf(sagging));
     }
 
     @Test

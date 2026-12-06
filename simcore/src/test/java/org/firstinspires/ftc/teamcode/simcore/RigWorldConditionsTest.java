@@ -192,4 +192,62 @@ public class RigWorldConditionsTest {
         assertEquals(1200 * stray.speed() * world.volts() / 12, rpm, 0.5);
         assertNotEquals(1200, rpm, 1);
     }
+
+    private static Rig aMecanumAndAnArm(RigConditions conditions) {
+        Arm arm = Valid.value(Arm.of(RevMotor.HD_HEX, Map.of(), ARM, RaiseDirection.RAISES));
+        return Valid.value(Rig.of(
+                List.of(
+                        new Rig.DrivetrainMechanism(
+                                Valid.value(MechanismName.of("drivetrain")),
+                                RigDrivetrain.byDefault(DriveLayout.MECANUM)),
+                        new Rig.ArmMechanism(Valid.value(MechanismName.of("arm")), arm)),
+                conditions));
+    }
+
+    private static Map<DeviceName, RigWorld.Asked> forward(double power) {
+        Map<DeviceName, RigWorld.Asked> asked = new HashMap<>();
+        for (String wheel : new String[] {"leftFront", "rightFront"}) {
+            asked.put(Valid.value(DeviceName.of(wheel)), powered(MotorType.ULTRAPLANETARY_HD_HEX, -power));
+        }
+        for (String wheel : new String[] {"leftBack", "rightBack"}) {
+            asked.put(Valid.value(DeviceName.of(wheel)), powered(MotorType.ULTRAPLANETARY_HD_HEX, power));
+        }
+        return asked;
+    }
+
+    @Test
+    public void aDrivetrainSetOffAtFullPowerDipsTheBatteryAndItRecoversAsTheDrivetrainComesUpToSpeed() {
+        RigWorld world = RigWorld.of(aMecanumAndAnArm(conditions(RigCondition.DRAIN_VOLTS_PER_SECOND, 0)));
+
+        double dipped = run(world, forward(1), 0.04).volts();
+        double recovered = run(world, forward(1), 3).volts();
+
+        assertTrue(dipped + " V", dipped < 11);
+        assertEquals(12, recovered, 0.01);
+    }
+
+    @Test
+    public void aSeedStraysADrivetrainAsOneMechanismInTheOrderOfTheRig() {
+        Rig rig = aMecanumAndAnArm(conditions(RigCondition.SPREAD, 0.2));
+
+        List<RigWorld.Strayed> strays = RigWorld.seeded(rig, 3).strays();
+
+        assertEquals(2, strays.size());
+        assertEquals("drivetrain", strays.get(0).name().name());
+        assertEquals("arm", strays.get(1).name().name());
+        assertNotEquals(Stray.none(), strays.get(0).stray());
+    }
+
+    @Test
+    public void aDrivetrainStrayedDrivesAtItsStrayedFreeSpeed() {
+        Rig rig = aMecanumAndAnArm(conditions(
+                RigCondition.SPREAD, 0.2, RigCondition.RESISTANCE_OHMS, 0, RigCondition.DRAIN_VOLTS_PER_SECOND, 0));
+        RigWorld world = RigWorld.seeded(rig, 7);
+        Stray stray = world.strays().get(0).stray();
+
+        double speed = run(world, forward(1), 4).drivetrains().get(0).forward();
+
+        assertEquals(1.1780972 * stray.speed() * world.volts() / 12, speed, 1e-3);
+        assertNotEquals(1.1780972, speed, 1e-3);
+    }
 }
