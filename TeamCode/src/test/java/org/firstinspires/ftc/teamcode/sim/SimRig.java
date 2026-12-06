@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import org.firstinspires.ftc.teamcode.fakes.FakeDashboard;
 import org.firstinspires.ftc.teamcode.fakes.FakeDcMotorEx;
+import org.firstinspires.ftc.teamcode.fakes.FakeImu;
 import org.firstinspires.ftc.teamcode.fakes.FakeVoltageSensor;
 import org.firstinspires.ftc.teamcode.simcore.DeviceName;
 import org.firstinspires.ftc.teamcode.simcore.Encoder;
@@ -226,6 +227,9 @@ public final class SimRig implements SimWorld {
     private static HardwareDevice idle(Class<?> kind, String name) {
         if (kind.isAssignableFrom(FakeDcMotorEx.class)) {
             return new FakeDcMotorEx();
+        }
+        if (kind.isAssignableFrom(FakeImu.class)) {
+            return new FakeImu();
         }
         if (!kind.isInterface() || !HardwareDevice.class.isAssignableFrom(kind)) {
             return null;

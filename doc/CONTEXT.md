@@ -855,7 +855,12 @@ the robot it runs, or none for the exact robot, the **simulation constants**
 that were changed and only those, and the **robot description**'s hub,
 **configuration** and **directions** where they differ from Reginald's as
 built, each device in the configuration carrying the name it is committed
-under beside the name the Robot tab gave it. Only the bench and its child speak this protocol: the browser's page
+under beside the name the Robot tab gave it. From version 15 a run may be placed
+on a **rig** instead: its start line carries the rig's name and the **rig file**
+as saved when the run started, and each tick carries every arm's angle, angular
+velocity, power, current and stop, and the **idle devices** the code first asked
+for since the tick before, with no pose. A child below 15 is refused a run on a
+rig by name, with the fix, and still runs on the field. Only the bench and its child speak this protocol: the browser's page
 is reloaded when it changes, so it is never versioned. A tick's
 line is also the form the replay page reads, so a run the bench knows
 only by its lines is the same page the child wrote from its own
@@ -1291,7 +1296,7 @@ dead wheels' offsets differ from the description's too, so it believes the wrong
 place after a turn. Classes: `RobotDescription`, `HubMounting` and `Directions`, in the **core**;
 `FakeImu`; `SimDescription`, which reads the file and the start line.
 
-**Robot tab** — The dashboard's first tab, before Simulate (`#robot`): the
+**Robot tab** — The dashboard's first tab, before the **Rig tab** (`#robot`): the
 **robot description** a teammate's runs are made on. It lists the
 **configuration** by device (its kind, the name it is configured under, and for a
 motor its SDK motor type and what its port's encoder port reads), which way the hub
@@ -2177,3 +2182,55 @@ not a rig's.
 **Mechanism kind** — What a rig's mechanism is built from: a mecanum or tank
 drivetrain, an arm, a lift, a roller, a positional servo or a continuous servo,
 each with the sensors it may carry.
+The bench offers the **arm** alone so far.
+
+**Arm** — A **mechanism kind**: a rigid arm on a pivot, turned through a gear
+ratio by one REV motor, the HD Hex bare or the Core Hex, modeled from REV's
+sheets. Its values are the motor, the gear ratio, the mass and the distance from
+the pivot to its center of mass, its lower and upper stops, its start angle, the
+name the motor is configured under, and which way positive power turns it with
+the motor's direction left forward. Angles are from the horizontal, positive up.
+It stops dead at a stop and holds there, its current climbing to stall while it is
+driven into it, and its motor's encoder counts the motor shaft as the SDK type of
+that motor counts it. Classes: `Arm`, `ArmValue`, `ArmStop`, `ArmDirection`,
+`RevMotor`.
+
+**Rig file** — A rig kept in the checkout as `TeamCode/rigs/<name>.json`, to
+commit with the code it tries: `{"format": 1, "mechanisms": [{"kind": "arm",
+"name", "motor", "motor_name", "direction", "gear_ratio", "mass_kg",
+"pivot_to_mass_m", "lower_stop_deg", "upper_stop_deg", "start_deg"}]}`. A file
+in a format newer than this build reads is refused, naming its format, and is
+listed as one that cannot be read; every value is checked against its range as
+the file is read, so a rig the core holds is always one it can run. Its name is
+its file's, so it is one a file can have. With no checkout the bench keeps its
+rigs under its output directory. Classes: `RigFile`, `RigName`, `Rig`,
+`SimRigs`.
+
+**Rig tab** — The dashboard's tab between the **Robot tab** and Simulate
+(`#rig`): it lists the **rig files**, creates, renames and deletes them (deleting
+only once asked), adds and removes mechanisms, and sets out each value with its
+label, unit and range. Each change saves the whole rig: a rig the core refuses
+names the rule beside the value changed and nothing is saved. Under the rig, an op
+mode from the same catalog as Simulate runs on it as saved when Run is pressed,
+and its **rig run page** is shown there, the run also listed on Simulate.
+Answered by `GET /sim/rigs` and changed by `POST /sim/rigs?name=`, `PUT` and
+`DELETE /sim/rigs/<name>`, `POST /sim/rigs/<name>/rename?to=` and `POST
+/sim/rigs/<name>/mechanisms?kind=`; a run is `POST /sim/run?opmode=&rig=`.
+Classes: `SimRigs`; `tools/browser/rig.mjs`, `tools/browser/rig-run.mjs`.
+
+**Run on a rig** — A **run** whose world is a **rig** rather than Reginald on
+the field: no noise, a steady 12 V battery and a twenty-millisecond loop, each
+arm's motor written and read through its hub port as on the robot. It is no
+match, so it has no period, and goes on until the op mode ends or Stop. Classes:
+`SimRig`, `RigWorld`, `SimWorld`.
+
+**Idle device** — A device the code asks the hardware map for that the rig does
+not have: it is made on the spot, takes whatever is written to it and reads zero,
+and the run goes on. Each is said once in the run's log, naming its kind and
+name, and listed on the **rig run page**.
+
+**Rig run page** — The page of a **run on a rig**, live and as written: each arm
+drawn from the side between its stops, plots over the run of its angle, angular
+velocity, power, current and whether it is at a stop, a time to scrub and play,
+and the **idle devices**. It reads the same **source** as the replay page, and a
+run on a rig is shown on it rather than on the field. File: `rig-run.html`.

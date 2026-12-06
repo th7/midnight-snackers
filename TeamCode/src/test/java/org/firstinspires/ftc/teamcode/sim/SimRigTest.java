@@ -142,6 +142,30 @@ public class SimRigTest {
     }
 
     @Test
+    public void reginaldsTeleOpRunsOnARigWithTheDevicesItLacksIdleAndIsNotStopped() {
+        SimRecording recording = new SimRecording("RedTeleOp", SimCatalog.TELEOP);
+        SimRunner.record(
+                recording,
+                SimCatalog.discover().find("RedTeleOp").get().opMode(),
+                new SimRig(
+                        new SimDriverStation.Placement.OnARig(Valid.value(RigName.of("arm-test")), rigStartingAt(-30)),
+                        said::add),
+                1,
+                folder.getRoot().toPath(),
+                new SimDriverStation(),
+                SimRunner.Pace.FASTEST);
+
+        List<String> idled = new ArrayList<>();
+        for (SimRecording.Tick tick : recording.ticks()) {
+            idled.addAll(((SimRecording.Where.OnARig) tick.where).idled());
+        }
+        assertEquals(51, recording.ticks().size());
+        assertEquals(said.toString(), SimRunStream.Outcome.done(), recording.outcome());
+        assertTrue(idled.toString(), idled.contains("DcMotorEx leftFront"));
+        assertEquals(idled.size(), said.size());
+    }
+
+    @Test
     public void theRigsBatteryHoldsTwelveVoltsAndItsLoopTakesTwentyMilliseconds() {
         PowersTheArm opMode = new PowersTheArm(0.5);
 
