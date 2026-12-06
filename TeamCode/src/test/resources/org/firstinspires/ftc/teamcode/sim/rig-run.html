@@ -180,7 +180,8 @@
     const switches = [['lower', spec.lower_switch], ['upper', spec.upper_switch]]
       .filter(([, name]) => name)
       .map(([stop, name]) => ({ name, stop }));
-    return { spec, kind, at, switches };
+    const runsOn = !spec.motor ? null : spec.runs_on === 'fitted' ? 'fitted' : 'physical';
+    return { spec, kind, at, switches, runsOn };
   });
 
   const el = (id) => document.getElementById(id);
@@ -417,6 +418,7 @@
 
   const tiles = movers.map((mover) => {
     const tile = mover.kind.tile(mover);
+    if (mover.runsOn) tile.figure.dataset.runsOn = mover.runsOn;
     el('rig-tile').appendChild(tile.figure);
     return { ...tile, mover };
   });
@@ -558,7 +560,8 @@
         mark.classList.toggle('pressed', pressed);
         mark.dataset.pressed = String(pressed);
       }
-      tile.caption.textContent = said + (stopped ? ' · at its ' + reading.stop + ' stop' : '');
+      tile.caption.textContent = said + (stopped ? ' · at its ' + reading.stop + ' stop' : '')
+        + (tile.mover.runsOn ? ' · on ' + tile.mover.runsOn + ' values' : '');
     });
     const reading = readingAt(index, movers[chosen]);
     for (const row of readouts) {

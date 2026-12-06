@@ -117,6 +117,24 @@ public class LiftTest {
     }
 
     @Test
+    public void onFittedValuesACoastingCarriageStillFallsFreelyAndStopsDeadOnItsLowerStop() {
+        Map<FittedValue, Double> fit = new EnumMap<>(FittedValue.class);
+        fit.put(FittedValue.KS, 0.0);
+        fit.put(FittedValue.KV, 0.004);
+        fit.put(FittedValue.KA, 0.0001);
+        Lift lift = lift(LiftValue.START, 0.3).runningOn(Valid.value(RunsOn.fitted(fit)));
+
+        Lift.Stepped first = lift.step(lift.start(), MotorDrive.coasting(), LOOP);
+        assertEquals(-STANDARD_GRAVITY * 0.02, first.state().metresPerSecond(), 1e-9);
+
+        Lift.Stepped fallen = run(lift, MotorDrive.coasting(), 1);
+        assertEquals(0, fallen.state().metres(), 0);
+        assertEquals(0, fallen.state().metresPerSecond(), 0);
+        assertEquals(HardStop.LOWER, fallen.stop());
+        assertEquals("fitted", lift.runsOn().asked());
+    }
+
+    @Test
     public void aCarriageWhoseMotorBrakesStillFallsToItsLowerStopButSlowerThanOneThatCoasts() {
         Lift lift = lift(LiftValue.START, 0.3);
 

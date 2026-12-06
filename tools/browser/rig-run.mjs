@@ -127,6 +127,10 @@ function serve() {
       served200(response, ANSWERED.spun);
       return;
     }
+    if (asking === 'GET /replays/fitted') {
+      served200(response, ANSWERED.fitted);
+      return;
+    }
     if (asking === 'GET /replays/drawn') {
       served200(response, ANSWERED.drawn);
       return;
@@ -407,6 +411,35 @@ async function theReplayShowsTheRollerSpinUpTheWristSlewLevelAndTheSpinnerTurn(b
   return threw;
 }
 
+async function theTileSaysWhichModelEachMotorizedMechanismRunsOnAndThePlotsAreTheSameEitherWay(browser, base) {
+  const physical = await opened(browser, base, '/replays/spun');
+  await physical.page.evaluate(() => window.rigRun.show(10));
+  const onPhysical = await turnTile(physical.page, 'roller', 'roller');
+  const wrist = await turnTile(physical.page, 'servo', 'wrist');
+  check(onPhysical.caption.endsWith(' · on physical values'), `a roller on its physical values says "${onPhysical.caption}"`);
+  check(!wrist.caption.includes(' values'), `a servo, which has no motor, says "${wrist.caption}"`);
+  const plotsOnPhysical = await physical.page.locator('[data-plot]').evaluateAll((all) => all.map((one) => one.dataset.plot));
+  await physical.page.close();
+  const { page, threw } = await opened(browser, base, '/replays/fitted');
+  const ticks = ANSWERED.fitted.ticks;
+  await page.evaluate(() => window.rigRun.show(10));
+  const onFitted = await turnTile(page, 'roller', 'roller');
+  check(onFitted.caption.endsWith(' · on fitted values') && onFitted.caption.includes(' rpm'),
+        `a roller on fitted values says "${onFitted.caption}"`);
+  const runsOn = await page.locator('#rig-tile figure[data-roller="roller"]').getAttribute('data-runs-on');
+  check(runsOn === 'fitted', `a roller on fitted values is marked as running on ${runsOn}`);
+  const plotsOnFitted = await page.locator('[data-plot]').evaluateAll((all) => all.map((one) => one.dataset.plot));
+  check(plotsOnFitted.join('|') === plotsOnPhysical.join('|'),
+        `a roller on fitted values plots ${plotsOnFitted.join(', ')}, not ${plotsOnPhysical.join(', ')} as on physical`);
+  await page.evaluate((i) => window.rigRun.show(i), ticks.length - 1);
+  const speed = await readout(page, 'rpm');
+  const ended = ticks[ticks.length - 1].rig.rollers[0].rpm.toFixed(1) + ' rpm';
+  check(speed === ended, `the roller on fitted values ends reading ${speed}, not ${ended}`);
+  await plotted(page, ['rpm', 'power', 'amps', 'busy'], ticks.length, 'roller on fitted values');
+  await page.close();
+  return threw;
+}
+
 async function theReplayShowsTheBatteryAndTheLoopOfTheExactRigSteady(browser, base) {
   const { page, threw } = await opened(browser, base, '/replays/raised');
   const where = await page.locator('#where').textContent();
@@ -454,7 +487,7 @@ async function theReplayOnSeedSevenShowsTheBatteryDipAndRecoverAsTheRollerComesU
 }
 
 async function theRunPageFitsAPhone(browser, base) {
-  for (const at of ['/replays/raised', '/replays/lowered', '/replays/spun', '/replays/drawn']) {
+  for (const at of ['/replays/raised', '/replays/lowered', '/replays/spun', '/replays/fitted', '/replays/drawn']) {
     const { page, threw } = await opened(browser, base, at, PHONE);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     check(wide <= 0, `on a phone ${at} scrolls ${wide}px sideways`);
@@ -479,6 +512,7 @@ async function main() {
     threw.push(...await theReplayShowsTheLiftLoweredUntilItsSwitchIsPressed(browser, base));
     threw.push(...await theReplayShowsAnArmRunToAPositionBusyUntilItSettlesThere(browser, base));
     threw.push(...await theReplayShowsTheRollerSpinUpTheWristSlewLevelAndTheSpinnerTurn(browser, base));
+    threw.push(...await theTileSaysWhichModelEachMotorizedMechanismRunsOnAndThePlotsAreTheSameEitherWay(browser, base));
     threw.push(...await theReplayShowsTheBatteryAndTheLoopOfTheExactRigSteady(browser, base));
     threw.push(...await theReplayOnSeedSevenShowsTheBatteryDipAndRecoverAsTheRollerComesUpToSpeedOnAVaryingLoop(browser, base));
     threw.push(...await theRunPageFitsAPhone(browser, base));
@@ -507,7 +541,7 @@ async function main() {
       + ' the replay shows the arm climb from its lower stop to its upper stop and its current climb to stall, plays,'
       + ' and shows an arm let go fall from 45° to its lower stop; it draws a lift lowered from 0.3 m until its switch'
       + ' liftDown, marked on the tile and plotted, reads pressed on its arrival at the lower stop; it shows an arm run to'
-      + ' 300 ticks busy until it settles there; it draws a roller spinning up to 1200 rpm as its current falls, a wrist'
+      + ' 300 ticks busy until it settles there; it draws a roller spinning up to 1200 rpm as its current falls, says on each motorized tile whether it runs on physical or fitted values and plots a roller on fitted values as one on physical, a wrist'
       + ' slewing its horn from -90° to level at 0° and a spinner turning at 90 rpm on a 2400 µs pulse, each plotted;'
       + ' it plots the battery and the loop steady at 12.00 V and 20 ms on the exact rig, and on seed 7 the battery'
       + ' dipping as the roller spins up and recovering as it comes up to speed on a loop that varies with a hiccup;'

@@ -17,34 +17,47 @@ public record Spin(double ticks, double ticksPerSecond) {
     }
 
     public Spin next(Feedforward motor, Power power, double volts, ZeroPower atZero, Seconds dt) {
-        double driving = volts * power.value();
-        double backEmf = power.value() == 0 && atZero == ZeroPower.FLOAT ? 0 : motor.kVVoltSecondsPerTick();
-        double sense = ticksPerSecond != 0 ? StrictMath.signum(ticksPerSecond) : starting(motor, driving);
+        return pushed(
+                motor.kSVolts(),
+                motor.kVVoltSecondsPerTick(),
+                motor.kAVoltSecondsSquaredPerTick(),
+                MotorDrive.of(power, atZero, volts),
+                0,
+                dt.value());
+    }
+
+    Spin pushed(double kS, double kV, double kA, MotorDrive drive, double loadVolts, double dt) {
+        double driving = loadVolts;
+        double backEmf = 0;
+        if (drive instanceof MotorDrive.Driven driven) {
+            driving += driven.volts();
+            backEmf = kV;
+        }
+        double sense = ticksPerSecond != 0 ? StrictMath.signum(ticksPerSecond) : starting(kS, driving);
         if (sense == 0) {
             return new Spin(ticks, 0);
         }
-        Course course = Course.of(motor, driving - motor.kSVolts() * sense, backEmf, ticksPerSecond);
+        Course course = Course.of(kA, driving - kS * sense, backEmf, ticksPerSecond);
         double stopsAfter = course.stopsAfter();
-        if (!(stopsAfter < dt.value())) {
-            return new Spin(ticks + course.turnedBy(dt.value()), course.speedAt(dt.value()));
+        if (!(stopsAfter < dt)) {
+            return new Spin(ticks + course.turnedBy(dt), course.speedAt(dt));
         }
-        double after = dt.value() - stopsAfter;
+        double after = dt - stopsAfter;
         double turned = ticks + course.turnedBy(stopsAfter);
-        double restarting = starting(motor, driving);
+        double restarting = starting(kS, driving);
         if (restarting == 0) {
             return new Spin(turned, 0);
         }
-        Course again = Course.of(motor, driving - motor.kSVolts() * restarting, backEmf, 0);
+        Course again = Course.of(kA, driving - kS * restarting, backEmf, 0);
         return new Spin(turned + again.turnedBy(after), again.speedAt(after));
     }
 
-    private static double starting(Feedforward motor, double driving) {
-        return StrictMath.abs(driving) > motor.kSVolts() ? StrictMath.signum(driving) : 0;
+    private static double starting(double kS, double driving) {
+        return StrictMath.abs(driving) > kS ? StrictMath.signum(driving) : 0;
     }
 
     private record Course(double from, double toward, double seconds, double accelerating) {
-        static Course of(Feedforward motor, double pushing, double backEmf, double from) {
-            double kA = motor.kAVoltSecondsSquaredPerTick();
+        static Course of(double kA, double pushing, double backEmf, double from) {
             if (backEmf == 0) {
                 return new Course(from, 0, 0, pushing / kA);
             }

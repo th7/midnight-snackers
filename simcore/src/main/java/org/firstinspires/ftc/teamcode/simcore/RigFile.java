@@ -11,7 +11,8 @@ import java.util.Set;
 import java.util.function.ToDoubleFunction;
 
 public final class RigFile {
-    public static final int FORMAT = 4;
+    public static final int FORMAT = 5;
+    public static final int FITTED_FORMAT = 5;
     public static final int CONDITIONS_FORMAT = 4;
     public static final int SERVOS_FORMAT = 3;
     public static final int LIFTS_FORMAT = 2;
@@ -25,8 +26,11 @@ public final class RigFile {
     public static final String LOWER_SWITCH = "lower_switch";
     public static final String UPPER_SWITCH = "upper_switch";
     public static final String VOLTAGE_SENSOR = "voltage_sensor";
+    public static final String RUNS_ON = "runs_on";
 
     public record Entry(Map<String, String> texts, Map<String, Double> numbers) {}
+
+    private record Running(Entry rest, RunsOn runsOn) {}
 
     private RigFile() {}
 
@@ -43,8 +47,11 @@ public final class RigFile {
     }
 
     public static int formatOf(Rig rig) {
-        int format = ARMS_ONLY_FORMAT;
+        int format = rig.conditions().asBuilt() ? ARMS_ONLY_FORMAT : CONDITIONS_FORMAT;
         for (Rig.Mechanism mechanism : rig.mechanisms()) {
+            if (runsOn(mechanism) instanceof RunsOn.Fitted) {
+                format = StrictMath.max(format, FITTED_FORMAT);
+            }
             if (mechanism instanceof Rig.ArmMechanism || mechanism instanceof Rig.LiftMechanism) {
                 boolean liftOrSwitch = mechanism instanceof Rig.LiftMechanism
                         || !mechanism.switches().each().isEmpty();
@@ -53,7 +60,20 @@ public final class RigFile {
                 format = StrictMath.max(format, SERVOS_FORMAT);
             }
         }
-        return rig.conditions().asBuilt() ? format : CONDITIONS_FORMAT;
+        return format;
+    }
+
+    private static RunsOn runsOn(Rig.Mechanism mechanism) {
+        if (mechanism instanceof Rig.ArmMechanism arm) {
+            return arm.arm().runsOn();
+        }
+        if (mechanism instanceof Rig.LiftMechanism lift) {
+            return lift.lift().runsOn();
+        }
+        if (mechanism instanceof Rig.RollerMechanism roller) {
+            return roller.roller().runsOn();
+        }
+        return RunsOn.physical();
     }
 
     public static Optional<Entry> conditions(Rig rig) {
@@ -138,23 +158,27 @@ public final class RigFile {
         for (Rig.Mechanism mechanism : rig.mechanisms()) {
             if (mechanism instanceof Rig.ArmMechanism arm) {
                 Arm one = arm.arm();
-                entries.add(entry(
-                        motorized(MechanismKind.ARM, arm, one.motor(), one.motorName(), one.direction()),
-                        ArmValue.values(),
-                        value -> one.value(value)));
+                entries.add(fitted(
+                        entry(
+                                motorized(MechanismKind.ARM, arm, one.motor(), one.motorName(), one.direction()),
+                                ArmValue.values(),
+                                value -> one.value(value)),
+                        one.runsOn()));
             } else if (mechanism instanceof Rig.LiftMechanism lift) {
                 Lift one = lift.lift();
-                entries.add(entry(
-                        motorized(MechanismKind.LIFT, lift, one.motor(), one.motorName(), one.direction()),
-                        LiftValue.values(),
-                        value -> one.value(value)));
+                entries.add(fitted(
+                        entry(
+                                motorized(MechanismKind.LIFT, lift, one.motor(), one.motorName(), one.direction()),
+                                LiftValue.values(),
+                                value -> one.value(value)),
+                        one.runsOn()));
             } else if (mechanism instanceof Rig.RollerMechanism roller) {
                 Roller one = roller.roller();
                 Map<String, String> texts = named(MechanismKind.ROLLER, roller);
                 texts.put(MOTOR, one.motor().label());
                 texts.put(MOTOR_NAME, one.motorName().name());
                 texts.put(DIRECTION, one.direction().asked());
-                entries.add(entry(texts, RollerValue.values(), value -> one.value(value)));
+                entries.add(fitted(entry(texts, RollerValue.values(), value -> one.value(value)), one.runsOn()));
             } else if (mechanism instanceof Rig.ServoMechanism servo) {
                 PositionServo one = servo.servo();
                 entries.add(entry(
@@ -170,6 +194,52 @@ public final class RigFile {
             }
         }
         return entries;
+    }
+
+    private static Entry fitted(Entry entry, RunsOn runsOn) {
+        if (runsOn instanceof RunsOn.Fitted fitted) {
+            Map<String, String> texts = new LinkedHashMap<>(entry.texts());
+            texts.put(RUNS_ON, fitted.asked());
+            Map<String, Double> numbers = new LinkedHashMap<>(entry.numbers());
+            for (FittedValue value : FittedValue.values()) {
+                numbers.put(value.asked(), fitted.value(value));
+            }
+            return new Entry(texts, numbers);
+        }
+        return entry;
+    }
+
+    private static Checked<Running> running(String a, Entry entry) {
+        Map<String, String> texts = new LinkedHashMap<>(entry.texts());
+        Map<String, Double> numbers = new LinkedHashMap<>(entry.numbers());
+        Double numbered = numbers.remove(RUNS_ON);
+        if (numbered != null) {
+            return Checked.rejected(a + "'s " + RUNS_ON + " is text, not " + numbered);
+        }
+        String asked = texts.remove(RUNS_ON);
+        if (asked != null && !asked.equals(RunsOn.PHYSICAL) && !asked.equals(RunsOn.FITTED)) {
+            return RunsOn.named(asked, new EnumMap<>(FittedValue.class)).map(runsOn -> new Running(entry, runsOn));
+        }
+        boolean fitted = RunsOn.FITTED.equals(asked);
+        Map<FittedValue, Double> values = new EnumMap<>(FittedValue.class);
+        for (FittedValue value : FittedValue.values()) {
+            String text = texts.remove(value.asked());
+            Double number = numbers.remove(value.asked());
+            if (!fitted && (text != null || number != null)) {
+                return Checked.rejected(a + " running on " + RunsOn.PHYSICAL + " values has no " + value.asked());
+            }
+            if (fitted && text != null) {
+                return Checked.rejected(a + "'s " + value.asked() + " is a number, not '" + text + "'");
+            }
+            if (fitted && number == null) {
+                return Checked.rejected(a + " running on " + RunsOn.FITTED + " values has a " + value.asked());
+            }
+            if (number != null) {
+                values.put(value, number);
+            }
+        }
+        Entry rest = new Entry(texts, numbers);
+        return RunsOn.named(asked == null ? RunsOn.PHYSICAL : asked, values).map(runsOn -> new Running(rest, runsOn));
     }
 
     private static Map<String, String> named(MechanismKind kind, Rig.Mechanism mechanism) {
@@ -231,7 +301,11 @@ public final class RigFile {
                         rule -> Checked.rejected("mechanism " + number + ": " + rule));
     }
 
-    private static Checked<Rig.Mechanism> arm(Entry entry) {
+    private static Checked<Rig.Mechanism> arm(Entry given) {
+        return running("an arm", given).then(running -> arm(running.rest(), running.runsOn()));
+    }
+
+    private static Checked<Rig.Mechanism> arm(Entry entry, RunsOn runsOn) {
         Checked<Entry> whole = whole("an arm", entry, motorizedTexts(), switchTexts(), ArmValue.values());
         if (whole instanceof Checked.Rejected<Entry> rejected) {
             return Checked.rejected(rejected.rule());
@@ -245,12 +319,17 @@ public final class RigFile {
                 .then(name -> RevMotor.named(entry.texts().getOrDefault(MOTOR, text))
                         .then(motor -> RaiseDirection.named(entry.texts().getOrDefault(DIRECTION, text))
                                 .then(direction -> DeviceName.of(entry.texts().getOrDefault(MOTOR_NAME, text))
-                                        .then(motorName -> Arm.of(motor, values, motorName, direction)))
+                                        .then(motorName -> Arm.of(motor, values, motorName, direction))
+                                        .map(arm -> arm.runningOn(runsOn)))
                                 .then(arm ->
                                         switches(entry).map(switches -> new Rig.ArmMechanism(name, arm, switches)))));
     }
 
-    private static Checked<Rig.Mechanism> lift(Entry entry) {
+    private static Checked<Rig.Mechanism> lift(Entry given) {
+        return running("a lift", given).then(running -> lift(running.rest(), running.runsOn()));
+    }
+
+    private static Checked<Rig.Mechanism> lift(Entry entry, RunsOn runsOn) {
         Checked<Entry> whole = whole("a lift", entry, motorizedTexts(), switchTexts(), LiftValue.values());
         if (whole instanceof Checked.Rejected<Entry> rejected) {
             return Checked.rejected(rejected.rule());
@@ -264,12 +343,17 @@ public final class RigFile {
                 .then(name -> RevMotor.named(entry.texts().getOrDefault(MOTOR, text))
                         .then(motor -> RaiseDirection.named(entry.texts().getOrDefault(DIRECTION, text))
                                 .then(direction -> DeviceName.of(entry.texts().getOrDefault(MOTOR_NAME, text))
-                                        .then(motorName -> Lift.of(motor, values, motorName, direction)))
+                                        .then(motorName -> Lift.of(motor, values, motorName, direction))
+                                        .map(lift -> lift.runningOn(runsOn)))
                                 .then(lift ->
                                         switches(entry).map(switches -> new Rig.LiftMechanism(name, lift, switches)))));
     }
 
-    private static Checked<Rig.Mechanism> roller(Entry entry) {
+    private static Checked<Rig.Mechanism> roller(Entry given) {
+        return running("a roller", given).then(running -> roller(running.rest(), running.runsOn()));
+    }
+
+    private static Checked<Rig.Mechanism> roller(Entry entry, RunsOn runsOn) {
         Checked<Entry> whole = whole("a roller", entry, motorizedTexts(), List.of(), RollerValue.values());
         if (whole instanceof Checked.Rejected<Entry> rejected) {
             return Checked.rejected(rejected.rule());
@@ -283,7 +367,8 @@ public final class RigFile {
                 .then(name -> RevMotor.named(entry.texts().getOrDefault(MOTOR, text))
                         .then(motor -> TurnDirection.named(entry.texts().getOrDefault(DIRECTION, text))
                                 .then(direction -> DeviceName.of(entry.texts().getOrDefault(MOTOR_NAME, text))
-                                        .then(motorName -> Roller.of(motor, values, motorName, direction))))
+                                        .then(motorName -> Roller.of(motor, values, motorName, direction))
+                                        .map(roller -> roller.runningOn(runsOn))))
                         .map(roller -> new Rig.RollerMechanism(name, roller)));
     }
 

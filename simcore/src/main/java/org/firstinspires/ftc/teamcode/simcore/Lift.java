@@ -11,22 +11,29 @@ public final class Lift {
     private final EnumMap<LiftValue, Double> values;
     private final DeviceName motorName;
     private final RaiseDirection direction;
+    private final RunsOn runsOn;
 
     public record State(double metres, double metresPerSecond) {}
 
     public record Stepped(State state, double amps, HardStop stop) {}
 
-    private Lift(RevMotor motor, EnumMap<LiftValue, Double> values, DeviceName motorName, RaiseDirection direction) {
+    private Lift(
+            RevMotor motor,
+            EnumMap<LiftValue, Double> values,
+            DeviceName motorName,
+            RaiseDirection direction,
+            RunsOn runsOn) {
         this.motor = motor;
         this.values = values;
         this.motorName = motorName;
         this.direction = direction;
+        this.runsOn = runsOn;
     }
 
     public static Checked<Lift> of(
             RevMotor motor, Map<LiftValue, Double> given, DeviceName motorName, RaiseDirection direction) {
         return MechanismValue.admitted(LiftValue.values(), given, new EnumMap<>(LiftValue.class))
-                .then(values -> checked(new Lift(motor, values, motorName, direction)));
+                .then(values -> checked(new Lift(motor, values, motorName, direction, RunsOn.physical())));
     }
 
     private static Checked<Lift> checked(Lift lift) {
@@ -60,6 +67,14 @@ public final class Lift {
         return direction;
     }
 
+    public RunsOn runsOn() {
+        return runsOn;
+    }
+
+    public Lift runningOn(RunsOn changed) {
+        return new Lift(motor, values, motorName, direction, changed);
+    }
+
     public State start() {
         return new State(value(LiftValue.START), 0);
     }
@@ -83,13 +98,27 @@ public final class Lift {
     }
 
     public Count count(State state) {
-        double countsPerMetre =
-                direction.sign() * value(LiftValue.GEAR_RATIO) * motor.countsPerTurn() / circumference();
+        double countsPerMetre = ticksPerMetre();
         return new Count(
                 (state.metres() - value(LiftValue.START)) * countsPerMetre, state.metresPerSecond() * countsPerMetre);
     }
 
+    private double ticksPerMetre() {
+        return direction.sign() * value(LiftValue.GEAR_RATIO) * motor.countsPerTurn() / circumference();
+    }
+
     private State substep(State state, MotorDrive drive, double h, Stray stray) {
+        if (runsOn instanceof RunsOn.Fitted fitted) {
+            Axis.At moved = Fitting.of(fitted.feedforward(), stray)
+                    .moved(
+                            axis(),
+                            new Axis.At(state.metres(), state.metresPerSecond()),
+                            ticksPerMetre(),
+                            -Arm.STANDARD_GRAVITY,
+                            drive,
+                            h);
+            return new State(moved.place(), moved.rate());
+        }
         double mass = value(LiftValue.MASS) * stray.mass();
         double pushed = -mass * Arm.STANDARD_GRAVITY;
         double damping = 0;
@@ -111,6 +140,10 @@ public final class Lift {
     }
 
     private double amps(State state, MotorDrive drive, Stray stray) {
+        if (runsOn instanceof RunsOn.Fitted fitted) {
+            return Fitting.of(fitted.feedforward(), stray)
+                    .amps(motor, drive, state.metresPerSecond() * ticksPerMetre(), stray);
+        }
         if (drive instanceof MotorDrive.Driven driven) {
             return stray.amps(
                     motor,
@@ -134,7 +167,8 @@ public final class Lift {
                 && motor == that.motor
                 && values.equals(that.values)
                 && motorName.equals(that.motorName)
-                && direction == that.direction;
+                && direction == that.direction
+                && runsOn.equals(that.runsOn);
     }
 
     @Override
@@ -144,6 +178,6 @@ public final class Lift {
 
     @Override
     public String toString() {
-        return "a lift on " + motor.label() + " named " + motorName + " " + values;
+        return "a lift on " + motor.label() + " named " + motorName + " " + values + " on " + runsOn;
     }
 }

@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.firstinspires.ftc.teamcode.sim.TinyHttpServer.Response;
 import org.firstinspires.ftc.teamcode.simcore.Checked;
+import org.firstinspires.ftc.teamcode.simcore.FittedValue;
 import org.firstinspires.ftc.teamcode.simcore.MechanismKind;
 import org.firstinspires.ftc.teamcode.simcore.MechanismValue;
 import org.firstinspires.ftc.teamcode.simcore.RevMotor;
@@ -338,6 +339,7 @@ final class SimRigs {
                 }
             }
             one.add("motors", motors);
+            one.add("fitted", valuesJson(kind.turnedByAMotor() ? List.of(FittedValue.values()) : List.of()));
             JsonArray directions = new JsonArray();
             for (MechanismKind.Direction direction : kind.directions()) {
                 JsonObject way = new JsonObject();

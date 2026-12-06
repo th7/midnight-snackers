@@ -14,6 +14,7 @@ public final class Roller {
     private final EnumMap<RollerValue, Double> values;
     private final DeviceName motorName;
     private final TurnDirection direction;
+    private final RunsOn runsOn;
 
     public record State(double radians, double radiansPerSecond) {
         public double degrees() {
@@ -27,17 +28,23 @@ public final class Roller {
 
     public record Stepped(State state, double amps) {}
 
-    private Roller(RevMotor motor, EnumMap<RollerValue, Double> values, DeviceName motorName, TurnDirection direction) {
+    private Roller(
+            RevMotor motor,
+            EnumMap<RollerValue, Double> values,
+            DeviceName motorName,
+            TurnDirection direction,
+            RunsOn runsOn) {
         this.motor = motor;
         this.values = values;
         this.motorName = motorName;
         this.direction = direction;
+        this.runsOn = runsOn;
     }
 
     public static Checked<Roller> of(
             RevMotor motor, Map<RollerValue, Double> given, DeviceName motorName, TurnDirection direction) {
         return MechanismValue.admitted(RollerValue.values(), given, new EnumMap<>(RollerValue.class))
-                .map(values -> new Roller(motor, values, motorName, direction));
+                .map(values -> new Roller(motor, values, motorName, direction, RunsOn.physical()));
     }
 
     static double withinATurn(double degrees) {
@@ -61,6 +68,14 @@ public final class Roller {
         return direction;
     }
 
+    public RunsOn runsOn() {
+        return runsOn;
+    }
+
+    public Roller runningOn(RunsOn changed) {
+        return new Roller(motor, values, motorName, direction, changed);
+    }
+
     public State start() {
         return new State(0, 0);
     }
@@ -80,11 +95,26 @@ public final class Roller {
     }
 
     public Count count(State state) {
-        double turnsPerRadian = direction.sign() * value(RollerValue.GEAR_RATIO) * motor.countsPerTurn() / WHOLE_TURN;
+        double turnsPerRadian = ticksPerRadian();
         return new Count(state.radians() * turnsPerRadian, state.radiansPerSecond() * turnsPerRadian);
     }
 
+    private double ticksPerRadian() {
+        return direction.sign() * value(RollerValue.GEAR_RATIO) * motor.countsPerTurn() / WHOLE_TURN;
+    }
+
     private State substep(State state, MotorDrive drive, double h, Stray stray) {
+        if (runsOn instanceof RunsOn.Fitted fitted) {
+            Axis.At moved = Fitting.of(fitted.feedforward(), stray)
+                    .moved(
+                            axis(stray),
+                            new Axis.At(state.radians(), state.radiansPerSecond()),
+                            ticksPerRadian(),
+                            0,
+                            drive,
+                            h);
+            return new State(moved.place(), moved.rate());
+        }
         double gear = value(RollerValue.GEAR_RATIO);
         double pushed = 0;
         double damping = 0;
@@ -105,6 +135,10 @@ public final class Roller {
     }
 
     private double amps(State state, MotorDrive drive, Stray stray) {
+        if (runsOn instanceof RunsOn.Fitted fitted) {
+            return Fitting.of(fitted.feedforward(), stray)
+                    .amps(motor, drive, state.radiansPerSecond() * ticksPerRadian(), stray);
+        }
         if (drive instanceof MotorDrive.Driven driven) {
             return stray.amps(
                     motor, driven.volts(), direction.sign() * value(RollerValue.GEAR_RATIO) * state.radiansPerSecond());
@@ -118,7 +152,8 @@ public final class Roller {
                 && motor == that.motor
                 && values.equals(that.values)
                 && motorName.equals(that.motorName)
-                && direction == that.direction;
+                && direction == that.direction
+                && runsOn.equals(that.runsOn);
     }
 
     @Override
@@ -128,6 +163,6 @@ public final class Roller {
 
     @Override
     public String toString() {
-        return "a roller on " + motor.label() + " named " + motorName + " " + values;
+        return "a roller on " + motor.label() + " named " + motorName + " " + values + " on " + runsOn;
     }
 }

@@ -175,6 +175,45 @@ public class ArmTest {
         assertEquals(4.4, lowered.amps(), 1e-9);
     }
 
+    private static Arm fitted(Arm arm, double kS, double kV, double kA) {
+        Map<FittedValue, Double> fit = new EnumMap<>(FittedValue.class);
+        fit.put(FittedValue.KS, kS);
+        fit.put(FittedValue.KV, kV);
+        fit.put(FittedValue.KA, kA);
+        return Valid.value(RunsOn.fitted(fit).map(arm::runningOn));
+    }
+
+    @Test
+    public void onFittedValuesACoastingArmStillFallsAsAPendulumOfItsReachWouldWhateverItsMass() {
+        Arm light = fitted(arm(ArmValue.START, 0, ArmValue.PIVOT_TO_MASS, 0.5), 0, 0.004, 0.0001);
+        Arm heavy = fitted(arm(ArmValue.START, 0, ArmValue.PIVOT_TO_MASS, 0.5, ArmValue.MASS, 5), 0, 0.004, 0.0001);
+
+        double accelerating = -STANDARD_GRAVITY / 0.5;
+        assertEquals(
+                accelerating * 0.02,
+                light.step(light.start(), MotorDrive.coasting(), LOOP).state().radiansPerSecond(),
+                1e-4);
+        assertEquals(
+                accelerating * 0.02,
+                heavy.step(heavy.start(), MotorDrive.coasting(), LOOP).state().radiansPerSecond(),
+                1e-4);
+    }
+
+    @Test
+    public void onFittedValuesAnArmFallsToItsLowerStopAndIsDrivenUpToStallAtItsUpperOne() {
+        Arm arm = fitted(arm(ArmValue.START, 60), 0.5, 0.004, 0.0001);
+
+        Arm.Stepped fallen = run(arm, MotorDrive.coasting(), 3);
+        Arm.Stepped stalled = run(arm, MotorDrive.driven(12), 3);
+
+        assertEquals(-30, fallen.state().degrees(), 1e-9);
+        assertEquals(HardStop.LOWER, fallen.stop());
+        assertEquals(90, stalled.state().degrees(), 1e-9);
+        assertEquals(0, stalled.state().radiansPerSecond(), 0);
+        assertEquals(HardStop.UPPER, stalled.stop());
+        assertEquals(8.5, stalled.amps(), 1e-9);
+    }
+
     @Test
     public void itsMotorsEncoderCountsTheMotorShaftFromWhereTheArmStarted() {
         Arm arm = arm(ArmValue.START, 0);

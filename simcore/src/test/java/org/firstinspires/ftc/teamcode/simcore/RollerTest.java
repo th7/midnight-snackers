@@ -109,6 +109,98 @@ public class RollerTest {
                 1e-9);
     }
 
+    private static Roller fitted(Roller roller, double kS, double kV, double kA) {
+        Map<FittedValue, Double> fit = new EnumMap<>(FittedValue.class);
+        fit.put(FittedValue.KS, kS);
+        fit.put(FittedValue.KV, kV);
+        fit.put(FittedValue.KA, kA);
+        return Valid.value(RunsOn.fitted(fit).map(roller::runningOn));
+    }
+
+    @Test
+    public void aRollerOnReginaldsFrontFlywheelsFittedValuesSpinsUpAsThatFlywheelDoesUnderTheSamePowerAndSupply() {
+        Feedforward front =
+                Valid.value(RobotDescription.reginalds().flywheels()).motor(Flywheels.Side.FRONT);
+        Roller roller = fitted(roller(TurnDirection.COUNTERCLOCKWISE), 2.69, 0.004084, 0.00386);
+        Power power = Valid.value(Power.of(0.8));
+        double supply = 12.5;
+
+        Roller.State state = roller.start();
+        Spin flywheel = Spin.still();
+        for (int loop = 0; loop < 100; loop++) {
+            state = roller.step(state, MotorDrive.of(power, ZeroPower.BRAKE, supply), LOOP)
+                    .state();
+            flywheel = flywheel.next(front, power, supply, ZeroPower.BRAKE, LOOP);
+            assertEquals(
+                    "at loop " + loop,
+                    flywheel.ticksPerSecond(),
+                    roller.count(state).ticksPerSecond(),
+                    1e-6);
+            assertEquals(
+                    "at loop " + loop, flywheel.ticks(), roller.count(state).ticks(), 1e-6);
+        }
+    }
+
+    @Test
+    public void onFittedValuesFullPowerSpinsTheMotorTowardWhereKvAndKsTakeTheWholeSupply() {
+        Roller roller = fitted(roller(TurnDirection.COUNTERCLOCKWISE), 2.69, 0.004084, 0.00386);
+
+        Roller.Stepped second = run(roller, MotorDrive.driven(12), 1);
+        Roller.Stepped settled = run(roller, MotorDrive.driven(12), 10);
+
+        assertEquals(1488.3, roller.count(second.state()).ticksPerSecond(), 0.5);
+        assertEquals(2279.6, roller.count(settled.state()).ticksPerSecond(), 0.5);
+        assertEquals(1.906, settled.amps(), 0.001);
+    }
+
+    @Test
+    public void onFittedValuesARollerLeftToCoastSlowsByItsKsAloneAndStops() {
+        Roller roller = fitted(roller(TurnDirection.COUNTERCLOCKWISE), 1, 0.004, 0.01);
+        Roller.State spinning = new Roller.State(0, 2 * Math.PI);
+
+        Roller.Stepped slowing = roller.step(spinning, MotorDrive.coasting(), LOOP);
+        Roller.Stepped stopped = roller.step(spinning, MotorDrive.coasting(), Valid.value(Seconds.of(2)));
+
+        assertEquals(140 - 100 * 0.02, roller.count(slowing.state()).ticksPerSecond(), 1e-9);
+        assertEquals(0, slowing.amps(), 0);
+        assertEquals(0, stopped.state().radiansPerSecond(), 0);
+    }
+
+    @Test
+    public void onFittedValuesASeedsStrayedSpeedRaisesWhereItSettlesAndItsTorqueAndMassHowFastItGetsThere() {
+        Roller roller = fitted(roller(TurnDirection.COUNTERCLOCKWISE), 0, 0.004, 0.01);
+        Seconds instant = Valid.value(Seconds.of(0.0001));
+        MotorDrive full = MotorDrive.driven(12);
+
+        double settled = roller.count(
+                        roller.step(roller.start(), full, Valid.value(Seconds.of(100)), new Stray(1, 2, 1))
+                                .state())
+                .ticksPerSecond();
+        double plain =
+                roller.count(roller.step(roller.start(), full, instant).state()).ticksPerSecond();
+        double stronger = roller.count(roller.step(roller.start(), full, instant, new Stray(2, 1, 1))
+                        .state())
+                .ticksPerSecond();
+        double heavier = roller.count(roller.step(roller.start(), full, instant, new Stray(1, 1, 2))
+                        .state())
+                .ticksPerSecond();
+
+        assertEquals(6000, settled, 0.01);
+        assertEquals(0.12, plain, 1e-4);
+        assertEquals(0.24, stronger, 1e-4);
+        assertEquals(0.06, heavier, 1e-4);
+    }
+
+    @Test
+    public void aRollerPutBackOnPhysicalValuesSpinsAsOneThatWasNeverFitted() {
+        Roller never = roller(TurnDirection.COUNTERCLOCKWISE);
+        Roller back = fitted(never, 2.69, 0.004084, 0.00386).runningOn(RunsOn.physical());
+
+        assertEquals(never, back);
+        assertEquals(RunsOn.physical(), back.runsOn());
+        assertEquals(run(never, MotorDrive.driven(12), 0.5), run(back, MotorDrive.driven(12), 0.5));
+    }
+
     @Test
     public void aDirectionIsNamedCounterclockwiseOrClockwise() {
         assertEquals(TurnDirection.CLOCKWISE, Valid.value(TurnDirection.named("clockwise")));

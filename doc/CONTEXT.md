@@ -870,7 +870,9 @@ speed and angle, and a child below 17 is refused a rig holding a roller or a
 servo, with the fix. From version 18 a rig's start line also carries its **seed**,
 if it has one, and each tick also carries the battery's voltage and the loop's
 period, and a child below 18 is refused a run on a seed or on a rig whose
-**conditions** are changed, with the fix. Only the bench and its child speak this protocol: the browser's page
+**conditions** are changed, with the fix. From version 19 a child runs a
+mechanism on **fitted values**, and a child below 19 is refused a rig with one, with
+the fix: pull `develop`, or put the mechanism back on physical values. Only the bench and its child speak this protocol: the browser's page
 is reloaded when it changes, so it is never versioned. A tick's
 line is also the form the replay page reads, so a run the bench knows
 only by its lines is the same page the child wrote from its own
@@ -2261,6 +2263,19 @@ either stop, configured under its own name and read through the SDK's
 `TouchSensor`: `isPressed()` is true while its mechanism is at that stop and
 false everywhere else. Class: `LimitSwitches`.
 
+**Runs on** — What moves an **arm**, a **lift** or a **roller**: its
+**physical values**, its motor's sheet, gear ratio and mass, or **fitted
+values**, a kS in volts, a kV in volt-seconds per tick and a kA in volt-seconds
+squared per tick fitted to it at its motor's encoder, each with its range, the kV
+from ten times faster than a bare HD Hex turns free to ten times slower than a Core
+Hex. On fitted values it spins as Reginald's flywheels do, its current the motor's
+stall current in the share of the supply left over the back-EMF; gravity and the
+hard stops stay physical, and the gear ratio, spool and pivot still turn ticks into
+its angle or height. Fitted values not given are Reginald's front flywheel's as
+built, 2.69 V, 0.004084 V·s/tick and 0.00386 V·s²/tick, and a **seed** strays them
+as it strays the physical ones. Drivetrain motors are not yet a rig's. Classes:
+`RunsOn`, `FittedValue`, `Fitting`, `Spin`.
+
 **Rig file** — A rig kept in the checkout as `TeamCode/rigs/<name>.json`, to
 commit with the code it tries: `{"format": 2, "mechanisms": [{"kind": "arm",
 "name", "motor", "motor_name", "direction", "gear_ratio", "mass_kg",
@@ -2276,12 +2291,16 @@ either kind with an optional `"lower_switch"` and `"upper_switch"` naming its
 written in the lowest format that holds it: arms alone with no switch in format 1,
 which builds before the lift read, one with a lift or a switch and nothing newer in
 format 2, which builds before the roller and servos read, and one with a roller or
-a servo in format 3. From format 4 a rig may also hold its **conditions**, as
+a servo in format 3. From format 5 an arm, a lift or a roller on **fitted values**
+also carries `"runs_on": "fitted"`, `"ks_volts"`, `"kv_volt_seconds_per_tick"` and
+`"ka_volt_seconds_squared_per_tick"`; one on its physical values carries no
+`runs_on`, so a file from before format 5, or one saying `"physical"`, runs on
+physical values. From format 4 a rig may also hold its **conditions**, as
 `"conditions": {"voltage_sensor", "flattest_v", "freshest_v", "resistance_ohm",
 "drain_v_per_s", "loop_s", "loop_spread", "shortest_loop_s", "hiccup_chance",
 "shortest_hiccup_s", "longest_hiccup_s", "spread"}`, any left out taking its value
 as built, and a rig whose conditions are all as built is written in the format its
-mechanisms need. A file in a format
+mechanisms need; a rig with a mechanism on fitted values is written in format 5. A file in a format
 newer than this build reads is refused, naming its format, and is listed as one
 that cannot be read; every value is checked against its range as
 the file is read, so a rig the core holds is always one it can run. Its name is
@@ -2293,6 +2312,9 @@ rigs under its output directory. Classes: `RigFile`, `RigName`, `Rig`,
 (`#rig`): it lists the **rig files**, creates, renames and deletes them (deleting
 only once asked), adds and removes mechanisms, and sets out each value with its
 label, unit and range, and under them the rig's **conditions** the same way.
+An arm, a lift or a roller offers what it **runs on**, and on fitted values sets out
+its kS, kV and kA beneath its other values; put back on physical values, they are
+dropped from the file.
 Each change saves the whole rig, the conditions carrying only those changed from
 as built: a rig the core refuses names the rule beside the value changed and
 nothing is saved. Under the rig, an op mode from the same catalog as Simulate
@@ -2352,6 +2374,8 @@ height and velocity, its power, current, whether it is at a stop and whether its
 motor is busy, and of each of its switches pressed or open; a roller's speed,
 power, current and busy; a positional servo's commanded and actual angle; a
 continuous servo's pulse and speed; the battery's voltage and the loop's period
-over the run, whichever mechanism is chosen; whether the run is on the exact rig or
+over the run, whichever mechanism is chosen; the tile of each motorized mechanism
+saying whether it runs on physical or fitted values, its plots the same either way;
+whether the run is on the exact rig or
 which **seed** it was drawn from; a time to scrub and play; and the **idle devices**. It reads the same **source** as the replay page, and a
 run on a rig is shown on it rather than on the field. File: `rig-run.html`.

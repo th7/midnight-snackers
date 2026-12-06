@@ -17,13 +17,17 @@ record Axis(double inertia, double lower, double upper) {
             rate = at.rate() + accelerating * h;
             place = at.place() + at.rate() * h + accelerating * h * h / 2;
         }
-        if (place >= upper) {
+        return within(new At(place, rate));
+    }
+
+    At within(At at) {
+        if (at.place() >= upper) {
             return new At(upper, 0);
         }
-        if (place <= lower) {
+        if (at.place() <= lower) {
             return new At(lower, 0);
         }
-        return new At(place, rate);
+        return at;
     }
 
     HardStop stopAt(double place) {

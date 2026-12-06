@@ -503,6 +503,35 @@ public class SimRunStreamTest {
     }
 
     @Test
+    public void aChildThatRunsAMechanismOnFittedValuesSpeaksProtocolNineteen() {
+        assertEquals(19, SimRunStream.FITTED_PROTOCOL);
+        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.FITTED_PROTOCOL);
+    }
+
+    @Test
+    public void aChildFromBeforeFittedValuesIsRefusedARigWithAFittedMechanismButStillRunsOneOnPhysicalValues() {
+        int older = SimRunStream.FITTED_PROTOCOL - 1;
+        SimDriverStation.Placement.OnARig fitted = new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of("roller-test")), SimRigTest.aStiffRollerOnReginaldsFrontFlywheelsFit());
+        SimDriverStation.Placement.OnARig physical = new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of("roller-test")), SimRigTest.aStiffRollerAWristAndASpinner());
+
+        SimRunStream.Handshake onFitted = SimRunStream.handshake(SimRunStream.helloOf(older), fitted);
+        SimRunStream.Handshake onPhysical = SimRunStream.handshake(SimRunStream.helloOf(older), physical);
+        SimRunStream.Handshake fromBeforeServos =
+                SimRunStream.handshake(SimRunStream.helloOf(SimRunStream.SERVO_PROTOCOL - 1), fitted);
+
+        assertEquals(SimRunStream.Outcome.cannotRunFittedValues(older), onFitted.outcome);
+        assertTrue(onFitted.outcome, onFitted.outcome.startsWith("wrong protocol"));
+        assertTrue(onFitted.message, onFitted.message.contains("protocol " + SimRunStream.FITTED_PROTOCOL));
+        assertTrue(onFitted.message, onFitted.message.contains("Pull develop"));
+        assertNull("a refused run is sent nothing", onFitted.startLine);
+        assertFalse(onPhysical.message, onPhysical.refused());
+        assertEquals(
+                SimRunStream.Outcome.cannotRunFittedValues(SimRunStream.SERVO_PROTOCOL - 1), fromBeforeServos.outcome);
+    }
+
+    @Test
     public void aChildOfThisVersionIsToldTheSeedItsRigIsDrawnFrom() {
         SimDriverStation.Placement.OnARig seeded = new SimDriverStation.Placement.OnARig(
                 Valid.value(RigName.of("arm-test")), SimRigTest.rigStartingAt(-30), 7L);

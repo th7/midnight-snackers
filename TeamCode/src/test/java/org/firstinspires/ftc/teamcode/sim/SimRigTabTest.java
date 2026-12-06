@@ -40,6 +40,12 @@ public class SimRigTabTest {
     static final String SENSED = GEARED_40.replace("]}", "],\"conditions\":{\"voltage_sensor\":\"battery\"}}");
     static final String SAGGING =
             GEARED_40.replace("]}", "],\"conditions\":{\"voltage_sensor\":\"battery\",\"resistance_ohm\":0.25}}");
+    static final String FITTED = GEARED_40.replace(
+            "\"start_deg\":-30}",
+            "\"start_deg\":-30,\"runs_on\":\"fitted\",\"ks_volts\":2.69,\"kv_volt_seconds_per_tick\":0.004084,"
+                    + "\"ka_volt_seconds_squared_per_tick\":0.00386}");
+    static final String TOO_FAST =
+            FITTED.replace("\"kv_volt_seconds_per_tick\":0.004084", "\"kv_volt_seconds_per_tick\":1");
     static final String EMPTIED = "{\"mechanisms\":[]}";
     static final String LIFT_SWITCHED = "{\"mechanisms\":[{\"kind\":\"lift\",\"name\":\"lift\","
             + "\"motor\":\"REV HD Hex (bare)\",\"motor_name\":\"lift\",\"direction\":\"raises\","
@@ -104,6 +110,9 @@ public class SimRigTabTest {
         answers.add("added", answer(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=arm", ""));
         answers.add("geared", answer(bench, "PUT", "/rigs/" + NAMED, GEARED_40));
         answers.add("refused", answer(bench, "PUT", "/rigs/" + NAMED, GEARED_0));
+        answers.add("fitted", answer(bench, "PUT", "/rigs/" + NAMED, FITTED));
+        answers.add("tooFast", answer(bench, "PUT", "/rigs/" + NAMED, TOO_FAST));
+        asked(bench, "PUT", "/rigs/" + NAMED, GEARED_40);
         answers.add("unpaired", answer(bench, "PUT", "/rigs/" + NAMED, UNPAIRED));
         answers.add("sensed", answer(bench, "PUT", "/rigs/" + NAMED, SENSED));
         answers.add("sagging", answer(bench, "PUT", "/rigs/" + NAMED, SAGGING));
@@ -137,6 +146,29 @@ public class SimRigTabTest {
         assertTrue(file, file.contains("\"motor_name\": \"arm\""));
         assertEquals(400, refused.status);
         assertTrue(refused.body, refused.body.contains("Gear ratio is from 1.0 to 1000.0 :1, not 0.0"));
+    }
+
+    @Test
+    public void anArmPutOnFittedValuesFromTheTabIsWrittenInTheFifthFormatAndPutBackOnPhysicalInTheFirst()
+            throws IOException {
+        SimBench bench = aBench();
+
+        asked(bench, "POST", "/rigs?name=" + NAMED, "");
+        asked(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=arm", "");
+        TinyHttpServer.Response fitted = asked(bench, "PUT", "/rigs/" + NAMED, FITTED);
+        String onFittedValues = new String(Files.readAllBytes(rigs.resolve(NAMED + ".json")), StandardCharsets.UTF_8);
+        TinyHttpServer.Response tooFast = asked(bench, "PUT", "/rigs/" + NAMED, TOO_FAST);
+        asked(bench, "PUT", "/rigs/" + NAMED, GEARED_40);
+        String onPhysicalValues = new String(Files.readAllBytes(rigs.resolve(NAMED + ".json")), StandardCharsets.UTF_8);
+
+        assertEquals(200, fitted.status);
+        assertTrue(onFittedValues, onFittedValues.contains("\"format\": 5"));
+        assertTrue(onFittedValues, onFittedValues.contains("\"runs_on\": \"fitted\""));
+        assertTrue(onFittedValues, onFittedValues.contains("\"kv_volt_seconds_per_tick\": 0.004084"));
+        assertEquals(400, tooFast.status);
+        assertTrue(tooFast.body, tooFast.body.contains("kV is from 4.0E-4 to 0.2 V s/tick, not 1.0"));
+        assertTrue(onPhysicalValues, onPhysicalValues.contains("\"format\": 1"));
+        assertTrue(onPhysicalValues, !onPhysicalValues.contains("runs_on"));
     }
 
     @Test

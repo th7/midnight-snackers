@@ -2271,24 +2271,34 @@
         says: 'A REV Touch Sensor pressed while the mechanism is at its upper stop, by the name the code asks the hardware map for it. Leave it blank for none.' }
     ];
 
+    var RUNS_ON = { key: 'runs_on', label: 'Runs on', byDefault: 'physical', rerenders: true,
+      says: 'What moves the mechanism: its motor\'s sheet, gear ratio and mass, or a kS, kV and kA fitted to it at the motor\'s encoder. Gravity and the hard stops are physical either way.',
+      options: [
+        { name: 'physical', label: 'Its physical values' },
+        { name: 'fitted', label: 'Fitted kS, kV and kA' }
+      ] };
+
     var TEXTS = {
       arm: [
         { key: 'name', label: 'Name', says: 'What the rig calls this mechanism.' },
         { key: 'motor', label: 'Motor', says: 'The motor turning the arm, as its maker\'s sheet gives it.' },
         { key: 'motor_name', label: 'Configured as', says: 'The name the code asks the hardware map for the motor by.' },
-        { key: 'direction', label: 'Positive power', says: 'Which way the arm turns on positive power with the motor\'s direction left forward.' }
+        { key: 'direction', label: 'Positive power', says: 'Which way the arm turns on positive power with the motor\'s direction left forward.' },
+        RUNS_ON
       ].concat(SWITCHES),
       lift: [
         { key: 'name', label: 'Name', says: 'What the rig calls this mechanism.' },
         { key: 'motor', label: 'Motor', says: 'The motor winding the spool, as its maker\'s sheet gives it.' },
         { key: 'motor_name', label: 'Configured as', says: 'The name the code asks the hardware map for the motor by.' },
-        { key: 'direction', label: 'Positive power', says: 'Which way the carriage moves on positive power with the motor\'s direction left forward.' }
+        { key: 'direction', label: 'Positive power', says: 'Which way the carriage moves on positive power with the motor\'s direction left forward.' },
+        RUNS_ON
       ].concat(SWITCHES),
       roller: [
         { key: 'name', label: 'Name', says: 'What the rig calls this mechanism.' },
         { key: 'motor', label: 'Motor', says: 'The motor spinning the roller, as its maker\'s sheet gives it.' },
         { key: 'motor_name', label: 'Configured as', says: 'The name the code asks the hardware map for the motor by.' },
-        { key: 'direction', label: 'Positive power', says: 'Which way the roller turns on positive power with the motor\'s direction left forward.' }
+        { key: 'direction', label: 'Positive power', says: 'Which way the roller turns on positive power with the motor\'s direction left forward.' },
+        RUNS_ON
       ],
       servo: [
         { key: 'name', label: 'Name', says: 'What the rig calls this mechanism.' },
@@ -2409,6 +2419,13 @@
           if (field.optional && value.trim() === '') { return; }
           one[field.key] = field.optional ? value.trim() : value;
         });
+        var fitted = (kindOf(mechanism.kind) || {}).fitted || [];
+        if (one.runs_on === 'fitted') {
+          fitted.forEach(function (value) { if (!(value.name in one)) { one[value.name] = value.byDefault; } });
+        } else {
+          delete one.runs_on;
+          fitted.forEach(function (value) { delete one[value.name]; });
+        }
         mechanisms.push(one);
       });
       var asBuilt = (listing && listing.conditionsAsBuilt) || {};
@@ -2433,6 +2450,8 @@
           field.saved = mechanism[field.key];
         } else if (mechanism && field.optional) {
           field.saved = '';
+        } else if (mechanism && field.byDefault !== undefined) {
+          field.saved = field.byDefault;
         }
         if (field.key === 'name' && field.summary) { field.summary.textContent = field.summaryOf(field.saved); }
       });
@@ -2456,6 +2475,11 @@
           return;
         }
         savedFrom(answer.listing);
+        if (from && from.rerenders) {
+          render();
+          var again = document.getElementById(from.input.id);
+          if (again) { again.focus(); }
+        }
         say('Saved into ' + name + '.json.', false);
         showMarks();
       }).catch(lost).then(function () {
@@ -2510,6 +2534,8 @@
         options = (kind.motors || []).map(function (motor) { return { name: motor, label: motor }; });
       } else if (text.key === 'direction') {
         options = (kind.directions || []).map(function (way) { return { name: way.name, label: way.says }; });
+      } else if (text.options) {
+        options = text.options;
       }
       if (options) {
         input = document.createElement('select');
@@ -2524,13 +2550,15 @@
         input.autocomplete = 'off';
         input.spellcheck = false;
       }
-      var saved = Object.prototype.hasOwnProperty.call(mechanism, text.key) ? mechanism[text.key] : '';
+      var saved = Object.prototype.hasOwnProperty.call(mechanism, text.key) ? mechanism[text.key]
+        : text.byDefault !== undefined ? text.byDefault : '';
       input.id = made.id;
       input.value = saved;
       if (text.optional) { input.placeholder = 'none'; }
       made.control.appendChild(input);
       var one = field({ index: index, key: text.key, number: false, optional: !!text.optional, label: text.label,
-                        input: input, saved: saved }, made.row, made.control);
+                        input: input, saved: saved, byDefault: text.byDefault, rerenders: !!text.rerenders },
+                      made.row, made.control);
       if (text.key === 'name') {
         one.summary = details.querySelector('summary .rig-mechanism-name');
         one.summaryOf = summaryOf;
@@ -2592,6 +2620,9 @@
         details.appendChild(textRow(index, mechanism, kind, text, details, summaryOf));
       });
       (kind.values || []).forEach(function (value) { details.appendChild(numberRow(index, mechanism, value)); });
+      if (mechanism.runs_on === 'fitted') {
+        (kind.fitted || []).forEach(function (value) { details.appendChild(numberRow(index, mechanism, value)); });
+      }
       return details;
     }
 

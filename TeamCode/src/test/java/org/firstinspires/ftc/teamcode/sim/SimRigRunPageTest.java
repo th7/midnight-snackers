@@ -95,6 +95,12 @@ public class SimRigRunPageTest {
         SimRecording toPosition = ranOnARig("Arm to 300", new ArmToThreeHundredTeleOp(), armTestStartingAt(-30));
         SimRecording spun =
                 ranOnARig("Roller, wrist and spinner", new SimRigTest.SpinsSlewsAndTurns(), aRollerAWristAndASpinner());
+        SimRecording fitted = ranOnARig(
+                "Roller on a fit",
+                new SimRigTest.SpinsSlewsAndTurns(),
+                new SimDriverStation.Placement.OnARig(
+                        Valid.value(RigName.of(SimRigTabTest.NAMED)),
+                        SimRigTest.aStiffRollerOnReginaldsFrontFlywheelsFit()));
         SimRecording drawn = ranOnARig(
                 "Roller on seed 7",
                 new SimRigTest.SpinsSlewsAndTurns(),
@@ -130,6 +136,7 @@ public class SimRigRunPageTest {
         answers.add("lowered", recordingIn(SimReplayPage.written(lowered)));
         answers.add("toPosition", recordingIn(SimReplayPage.written(toPosition)));
         answers.add("spun", recordingIn(SimReplayPage.written(spun)));
+        answers.add("fitted", recordingIn(SimReplayPage.written(fitted)));
         answers.add("drawn", recordingIn(SimReplayPage.written(drawn)));
         return new GsonBuilder().serializeNulls().create().toJson(answers);
     }

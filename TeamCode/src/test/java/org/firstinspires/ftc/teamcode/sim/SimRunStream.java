@@ -89,6 +89,12 @@ public final class SimRunStream {
                     + " conditions changed needs " + CONDITIONS_PROTOCOL;
         }
 
+        public static String cannotRunFittedValues(int childProtocol) {
+            return "wrong protocol: the simulator speaks " + childProtocol
+                    + " and runs a rig's mechanisms on their physical values only; a mechanism on fitted values needs "
+                    + FITTED_PROTOCOL;
+        }
+
         public static String couldNotStartChild() {
             return "could not start the child JVM";
         }
@@ -167,7 +173,7 @@ public final class SimRunStream {
         }
     }
 
-    public static final int PROTOCOL = 18;
+    public static final int PROTOCOL = 19;
 
     public static final int OLDEST_PROTOCOL_READ = 1;
 
@@ -180,6 +186,8 @@ public final class SimRunStream {
     public static final int SERVO_PROTOCOL = 17;
 
     public static final int CONDITIONS_PROTOCOL = 18;
+
+    public static final int FITTED_PROTOCOL = 19;
 
     public static final class WrongProtocol extends RuntimeException {
         public final int childProtocol;
@@ -281,6 +289,21 @@ public final class SimRunStream {
                             + ", which runs an op mode only on the field; running one on a rig needs protocol "
                             + RIG_PROTOCOL
                             + ": the sources are older than the server. Pull develop.");
+        }
+        if (placement instanceof SimDriverStation.Placement.OnARig onARig
+                && protocol < FITTED_PROTOCOL
+                && RigFile.formatOf(onARig.rig()) >= RigFile.FITTED_FORMAT) {
+            return new Handshake(
+                    protocol,
+                    null,
+                    Outcome.cannotRunFittedValues(protocol),
+                    "the simulator in these sources speaks protocol "
+                            + protocol
+                            + ", which runs a rig's motorized mechanisms on their physical values only; this rig runs"
+                            + " one on fitted kS, kV and kA, which needs protocol "
+                            + FITTED_PROTOCOL
+                            + ": the sources are older than the server. Pull develop, or put the rig's mechanisms"
+                            + " back on physical values.");
         }
         if (placement instanceof SimDriverStation.Placement.OnARig onARig
                 && protocol < CONDITIONS_PROTOCOL

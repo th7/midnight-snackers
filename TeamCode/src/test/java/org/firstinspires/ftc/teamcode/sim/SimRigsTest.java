@@ -220,7 +220,7 @@ public class SimRigsTest {
 
         assertEquals(List.of("newer"), named(json(rigs.listing())));
         String said = RIGS.resolve("newer.json")
-                + ": this rig is in format 99, newer than the 4 this simulator reads: pull develop";
+                + ": this rig is in format 99, newer than the 5 this simulator reads: pull develop";
         assertEquals(said, rig.get("refused").getAsString());
         assertEquals(said, ((Checked.Rejected<Rig>) rigs.rig("newer")).rule());
     }
@@ -392,5 +392,66 @@ public class SimRigsTest {
         assertEquals(0, roller.getAsJsonArray("switches").size());
         assertEquals(
                 "continuous_servo", kinds.get(4).getAsJsonObject().get("kind").getAsString());
+    }
+
+    @Test
+    public void aMechanismOnFittedValuesIsSavedSayingSoWithThemInTheFormatThatHoldsThem() {
+        rigs.create("arm-test");
+
+        Response saved = rigs.save(
+                "arm-test",
+                GEARED_40.replace(
+                        "\"gear_ratio\":40,",
+                        "\"runs_on\":\"fitted\",\"ks_volts\":0.5,\"kv_volt_seconds_per_tick\":0.004,"
+                                + "\"ka_volt_seconds_squared_per_tick\":0.0001,\"gear_ratio\":40,"));
+
+        assertEquals(200, saved.status);
+        JsonObject file = new Gson().fromJson(file("arm-test"), JsonObject.class);
+        assertEquals(5, file.get("format").getAsInt());
+        JsonObject arm = file.getAsJsonArray("mechanisms").get(0).getAsJsonObject();
+        assertEquals("fitted", arm.get("runs_on").getAsString());
+        assertEquals(0.5, arm.get("ks_volts").getAsDouble(), 0);
+        assertEquals(0.004, arm.get("kv_volt_seconds_per_tick").getAsDouble(), 0);
+        assertEquals(0.0001, arm.get("ka_volt_seconds_squared_per_tick").getAsDouble(), 0);
+
+        assertEquals(200, rigs.save("arm-test", GEARED_40).status);
+        assertEquals(AN_ARM.replace("\"gear_ratio\": 60", "\"gear_ratio\": 40"), file("arm-test"));
+    }
+
+    @Test
+    public void aSaveWithAFittedKvOutsideItsRangeNamesTheRuleAndSavesNothing() {
+        rigs.create("arm-test");
+        rigs.add("arm-test", "arm");
+
+        Response refused = rigs.save(
+                "arm-test",
+                GEARED_40.replace(
+                        "\"gear_ratio\":40,",
+                        "\"runs_on\":\"fitted\",\"ks_volts\":0.5,\"kv_volt_seconds_per_tick\":1,"
+                                + "\"ka_volt_seconds_squared_per_tick\":0.0001,\"gear_ratio\":40,"));
+
+        assertEquals(400, refused.status);
+        assertEquals(
+                "mechanism 1 (arm): kV is from 4.0E-4 to 0.2 V s/tick, not 1.0",
+                json(refused).get("rule").getAsString());
+        assertEquals(AN_ARM, file("arm-test"));
+    }
+
+    @Test
+    public void theListingSaysTheFittedValuesAMotorizedMechanismMayRunOnWithTheirLabelsUnitsAndRanges() {
+        JsonArray kinds = json(rigs.listing()).getAsJsonArray("kinds");
+        JsonObject roller = kinds.get(2).getAsJsonObject();
+        JsonObject servo = kinds.get(3).getAsJsonObject();
+
+        JsonObject kV = roller.getAsJsonArray("fitted").get(1).getAsJsonObject();
+        assertEquals("kv_volt_seconds_per_tick", kV.get("name").getAsString());
+        assertEquals("kV", kV.get("label").getAsString());
+        assertEquals("V s/tick", kV.get("unit").getAsString());
+        assertEquals(0.0004, kV.get("least").getAsDouble(), 0);
+        assertEquals(0.2, kV.get("most").getAsDouble(), 0);
+        assertEquals(0.004084, kV.get("byDefault").getAsDouble(), 0);
+        assertEquals(3, kinds.get(0).getAsJsonObject().getAsJsonArray("fitted").size());
+        assertEquals(3, kinds.get(1).getAsJsonObject().getAsJsonArray("fitted").size());
+        assertEquals(0, servo.getAsJsonArray("fitted").size());
     }
 }

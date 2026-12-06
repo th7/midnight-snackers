@@ -13,6 +13,7 @@ public final class Arm {
     private final EnumMap<ArmValue, Double> values;
     private final DeviceName motorName;
     private final RaiseDirection direction;
+    private final RunsOn runsOn;
 
     public record State(double radians, double radiansPerSecond) {
         public double degrees() {
@@ -22,17 +23,23 @@ public final class Arm {
 
     public record Stepped(State state, double amps, HardStop stop) {}
 
-    private Arm(RevMotor motor, EnumMap<ArmValue, Double> values, DeviceName motorName, RaiseDirection direction) {
+    private Arm(
+            RevMotor motor,
+            EnumMap<ArmValue, Double> values,
+            DeviceName motorName,
+            RaiseDirection direction,
+            RunsOn runsOn) {
         this.motor = motor;
         this.values = values;
         this.motorName = motorName;
         this.direction = direction;
+        this.runsOn = runsOn;
     }
 
     public static Checked<Arm> of(
             RevMotor motor, Map<ArmValue, Double> given, DeviceName motorName, RaiseDirection direction) {
         return MechanismValue.admitted(ArmValue.values(), given, new EnumMap<>(ArmValue.class))
-                .then(values -> checked(new Arm(motor, values, motorName, direction)));
+                .then(values -> checked(new Arm(motor, values, motorName, direction, RunsOn.physical())));
     }
 
     private static Checked<Arm> checked(Arm arm) {
@@ -66,6 +73,14 @@ public final class Arm {
         return direction;
     }
 
+    public RunsOn runsOn() {
+        return runsOn;
+    }
+
+    public Arm runningOn(RunsOn changed) {
+        return new Arm(motor, values, motorName, direction, changed);
+    }
+
     public State start() {
         return new State(radiansOf(ArmValue.START), 0);
     }
@@ -89,13 +104,29 @@ public final class Arm {
     }
 
     public Count count(State state) {
-        double turnsPerRadian = direction.sign() * value(ArmValue.GEAR_RATIO) * motor.countsPerTurn() / WHOLE_TURN;
+        double turnsPerRadian = ticksPerRadian();
         return new Count(
                 (state.radians() - radiansOf(ArmValue.START)) * turnsPerRadian,
                 state.radiansPerSecond() * turnsPerRadian);
     }
 
+    private double ticksPerRadian() {
+        return direction.sign() * value(ArmValue.GEAR_RATIO) * motor.countsPerTurn() / WHOLE_TURN;
+    }
+
     private State substep(State state, MotorDrive drive, double h, Stray stray) {
+        if (runsOn instanceof RunsOn.Fitted fitted) {
+            double falling = -STANDARD_GRAVITY * StrictMath.cos(state.radians()) / value(ArmValue.PIVOT_TO_MASS);
+            Axis.At moved = Fitting.of(fitted.feedforward(), stray)
+                    .moved(
+                            axis(),
+                            new Axis.At(state.radians(), state.radiansPerSecond()),
+                            ticksPerRadian(),
+                            falling,
+                            drive,
+                            h);
+            return new State(moved.place(), moved.rate());
+        }
         double mass = value(ArmValue.MASS) * stray.mass();
         double reach = value(ArmValue.PIVOT_TO_MASS);
         double pushed = -mass * STANDARD_GRAVITY * reach * StrictMath.cos(state.radians());
@@ -119,6 +150,10 @@ public final class Arm {
     }
 
     private double amps(State state, MotorDrive drive, Stray stray) {
+        if (runsOn instanceof RunsOn.Fitted fitted) {
+            return Fitting.of(fitted.feedforward(), stray)
+                    .amps(motor, drive, state.radiansPerSecond() * ticksPerRadian(), stray);
+        }
         if (drive instanceof MotorDrive.Driven driven) {
             return stray.amps(
                     motor, driven.volts(), direction.sign() * value(ArmValue.GEAR_RATIO) * state.radiansPerSecond());
@@ -136,7 +171,8 @@ public final class Arm {
                 && motor == that.motor
                 && values.equals(that.values)
                 && motorName.equals(that.motorName)
-                && direction == that.direction;
+                && direction == that.direction
+                && runsOn.equals(that.runsOn);
     }
 
     @Override
@@ -146,6 +182,6 @@ public final class Arm {
 
     @Override
     public String toString() {
-        return "an arm on " + motor.label() + " named " + motorName + " " + values;
+        return "an arm on " + motor.label() + " named " + motorName + " " + values + " on " + runsOn;
     }
 }

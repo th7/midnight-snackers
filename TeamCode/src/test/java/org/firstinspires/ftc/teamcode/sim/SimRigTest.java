@@ -16,10 +16,17 @@ import com.qualcomm.robotcore.hardware.TouchSensor;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import java.util.ArrayList;
 import java.util.List;
+import org.firstinspires.ftc.teamcode.simcore.Feedforward;
+import org.firstinspires.ftc.teamcode.simcore.Flywheels;
 import org.firstinspires.ftc.teamcode.simcore.HardStop;
+import org.firstinspires.ftc.teamcode.simcore.Power;
 import org.firstinspires.ftc.teamcode.simcore.Rig;
 import org.firstinspires.ftc.teamcode.simcore.RigName;
 import org.firstinspires.ftc.teamcode.simcore.RigWorld;
+import org.firstinspires.ftc.teamcode.simcore.RobotDescription;
+import org.firstinspires.ftc.teamcode.simcore.Seconds;
+import org.firstinspires.ftc.teamcode.simcore.Spin;
+import org.firstinspires.ftc.teamcode.simcore.ZeroPower;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -117,6 +124,13 @@ public class SimRigTest {
 
     static Rig aStiffRollerAWristAndASpinner() {
         return stiff(A_ROLLER_A_WRIST_AND_A_SPINNER);
+    }
+
+    static Rig aStiffRollerOnReginaldsFrontFlywheelsFit() {
+        return stiff(A_ROLLER_A_WRIST_AND_A_SPINNER.replace(
+                "\"gear_ratio\":5,",
+                "\"runs_on\":\"fitted\",\"ks_volts\":2.69,\"kv_volt_seconds_per_tick\":0.004084,"
+                        + "\"ka_volt_seconds_squared_per_tick\":0.00386,\"gear_ratio\":5,"));
     }
 
     static Rig rigStartingAt(double degrees) {
@@ -580,5 +594,30 @@ public class SimRigTest {
                 .get(0);
         assertEquals(2400, last.pulse(), 0);
         assertEquals(90, last.rpm(), 1e-9);
+    }
+
+    @Test
+    public void aRollerOnReginaldsFrontFlywheelsFitSpinsUpAsThatFlywheelDoesUnderTheSamePowerAndSupply() {
+        List<SimRecording.Tick> ticks = run(aStiffRollerOnReginaldsFrontFlywheelsFit(), new SpinsSlewsAndTurns(), 2);
+        Feedforward front =
+                Valid.value(RobotDescription.reginalds().flywheels()).motor(Flywheels.Side.FRONT);
+        double motorTicksPerRoll = 5 * 28;
+
+        Spin flywheel = Spin.still();
+        for (int at = 1; at < ticks.size(); at++) {
+            RigWorld.RollerReading roller =
+                    onARig(ticks.get(at)).readings().rollers().get(0);
+            Seconds dt = Valid.value(Seconds.of(ticks.get(at).seconds - ticks.get(at - 1).seconds));
+            flywheel = flywheel.next(front, Valid.value(Power.of(roller.power())), 12, ZeroPower.BRAKE, dt);
+            assertEquals(
+                    "at " + ticks.get(at).seconds + " s",
+                    flywheel.ticksPerSecond(),
+                    roller.rpm() / 60 * motorTicksPerRoll,
+                    1e-6);
+        }
+        RigWorld.RollerReading last =
+                onARig(ticks.get(ticks.size() - 1)).readings().rollers().get(0);
+        assertEquals(1, last.power(), 0);
+        assertTrue(last.rpm() + " rpm", last.rpm() > 800 && last.rpm() < 977);
     }
 }

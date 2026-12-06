@@ -15,6 +15,8 @@ const GEARED_0 = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex 
 const UNPAIRED = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":40,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30}],"conditions":{"freshest_v":11.5}}';
 const SENSED = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":40,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30}],"conditions":{"voltage_sensor":"battery"}}';
 const SAGGING = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":40,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30}],"conditions":{"voltage_sensor":"battery","resistance_ohm":0.25}}';
+const FITTED = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":40,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30,"runs_on":"fitted","ks_volts":2.69,"kv_volt_seconds_per_tick":0.004084,"ka_volt_seconds_squared_per_tick":0.00386}]}';
+const TOO_FAST = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":40,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30,"runs_on":"fitted","ks_volts":2.69,"kv_volt_seconds_per_tick":1,"ka_volt_seconds_squared_per_tick":0.00386}]}';
 const EMPTIED = '{"mechanisms":[]}';
 const LIFT_SWITCHED = '{"mechanisms":[{"kind":"lift","name":"lift","motor":"REV HD Hex (bare)","motor_name":"lift","direction":"raises","lower_switch":"liftDown","gear_ratio":20,"spool_diameter_m":0.04,"mass_kg":1,"lower_stop_m":0,"upper_stop_m":0.6,"start_m":0}]}';
 const SERVO_WRIST = '{"mechanisms":[{"kind":"servo","name":"servo","servo_name":"wrist","direction":"counterclockwise","slew_s_per_60deg":0.168,"start_deg":0}]}';
@@ -61,6 +63,8 @@ const ROUTES = {
   [`POST /sim/rigs/${NAMED}/mechanisms?kind=arm`]: ['added', 200],
   [`PUT /sim/rigs/${NAMED} ${canonical(GEARED_40)}`]: ['geared', 200],
   [`PUT /sim/rigs/${NAMED} ${canonical(GEARED_0)}`]: ['refused', 400],
+  [`PUT /sim/rigs/${NAMED} ${canonical(FITTED)}`]: ['fitted', 200],
+  [`PUT /sim/rigs/${NAMED} ${canonical(TOO_FAST)}`]: ['tooFast', 400],
   [`PUT /sim/rigs/${NAMED} ${canonical(UNPAIRED)}`]: ['unpaired', 400],
   [`PUT /sim/rigs/${NAMED} ${canonical(SENSED)}`]: ['sensed', 200],
   [`PUT /sim/rigs/${NAMED} ${canonical(SAGGING)}`]: ['sagging', 200],
@@ -242,6 +246,46 @@ async function anOutOfRangeValueIsRefusedBesideItAndNothingSaved(page) {
 }
 
 const conditionField = (page, key) => page.locator(`#rig-value-conditions-${key}`);
+
+async function anArmPutOnFittedValuesSetsOutItsKsKvAndKaAndPutBackOnPhysicalDropsThem(page) {
+  const arm = ANSWERED.listing.kinds.find((kind) => kind.kind === 'arm');
+  const runsOn = valueField(page, 'runs_on');
+  check(await runsOn.inputValue() === 'physical', `a new arm runs on ${await runsOn.inputValue()}, not its physical values`);
+  const offered = await runsOn.locator('option').allTextContents();
+  check(offered.join('|') === 'Its physical values|Fitted kS, kV and kA', `the models offered are ${offered.join(', ')}`);
+  check(await page.locator('#rig [data-value="kv_volt_seconds_per_tick"]').count() === 0,
+        'an arm on its physical values sets out a kV');
+  await runsOn.selectOption('fitted');
+  check(await untilSent(FITTED), `putting the arm on fitted values sent ${lastSent()}`);
+  check(await untilTrue(page, () => !!document.getElementById('rig-value-0-kv_volt_seconds_per_tick')),
+        'an arm on fitted values sets out no kV');
+  for (const value of arm.fitted) {
+    const row = page.locator(`#rig [data-mechanism="0"][data-value="${value.name}"]`);
+    const label = await row.locator('.setting-label').textContent();
+    const unit = await row.locator('.unit').textContent();
+    const shown = await valueField(page, value.name).inputValue();
+    check(label === value.label && unit === value.unit,
+          `the arm's ${value.name} is labeled "${label}" in "${unit}", not "${value.label}" in "${value.unit}"`);
+    check(Number(shown) === value.byDefault, `the arm's ${value.name} shows ${shown}, not ${value.byDefault}`);
+  }
+  check(await valueField(page, 'runs_on').inputValue() === 'fitted', 'the arm put on fitted values shows its physical ones');
+  await valueField(page, 'kv_volt_seconds_per_tick').fill('1');
+  await valueField(page, 'kv_volt_seconds_per_tick').press('Tab');
+  check(await untilSent(TOO_FAST), `a kV of 1 sent ${lastSent()}`);
+  check(await untilTrue(page, () => !document.getElementById('rig-value-0-kv_volt_seconds_per_tick-rule').hidden),
+        'a kV of 1 is refused with no rule beside it');
+  const rule = await page.locator('#rig-value-0-kv_volt_seconds_per_tick-rule').textContent();
+  check(rule === ANSWERED.tooFast.rule && rule.includes('kV is from'), `beside the kV it says "${rule}"`);
+  check(current === ANSWERED.fitted, 'a refused kV was taken as saved');
+  await page.locator('#rig [data-value="kv_volt_seconds_per_tick"] button.reset').click(WHILE_A_VIEW_DRAWS);
+  check(await untilSent(FITTED), `putting the kV back sent ${lastSent()}`);
+  await valueField(page, 'runs_on').selectOption('physical');
+  check(await untilSent(GEARED_40), `putting the arm back on physical values sent ${lastSent()}`);
+  check(await untilTrue(page, () => !document.getElementById('rig-value-0-kv_volt_seconds_per_tick')),
+        'an arm put back on physical values still sets out a kV');
+  check(await untilTrue(page, () => document.getElementById('rig-message').textContent.indexOf('Saved') === 0),
+        `putting the arm back on physical values says "${await message(page)}"`);
+}
 
 async function untilSent(body) {
   const asking = `PUT /sim/rigs/${NAMED} ${canonical(body)}`;
@@ -431,6 +475,7 @@ async function main() {
     await anAddedArmSetsOutEveryValueWithItsLabelUnitAndRange(page);
     await aChangedValueSavesTheWholeRig(page);
     await anOutOfRangeValueIsRefusedBesideItAndNothingSaved(page);
+    await anArmPutOnFittedValuesSetsOutItsKsKvAndKaAndPutBackOnPhysicalDropsThem(page);
     await theRigsConditionsAreSetOutAndAPairTheWrongWayRoundIsRefusedBesideIt(page);
     await aRemovedArmIsGoneFromTheFile(page);
     await anAddedLiftTakesALimitSwitchAtItsLowerStopByName(page);
@@ -464,7 +509,7 @@ async function main() {
   }
   console.log('the Rig tab comes after Robot, refuses a rig named as no file can be saying why, creates arm-test,'
       + ' adds an arm setting out its values with their labels, units and ranges, saves the whole rig on a change,'
-      + ' refuses a gear ratio of 0 beside it saving nothing, sets out the rig\'s conditions with their labels, units and ranges, refuses a freshest battery below the flattest beside it naming the rule, saves a battery of 0.25 ohm under the voltage sensor battery, removes the arm, adds a lift and names a limit switch at its lower stop, offers a roller, a servo and a continuous servo and configures a servo by its name with no motor or switch, renames the rig, deletes it only once'
+      + ' refuses a gear ratio of 0 beside it saving nothing, puts the arm on fitted kS, kV and kA and refuses a kV of 1 beside it, puts it back on its physical values, sets out the rig\'s conditions with their labels, units and ranges, refuses a freshest battery below the flattest beside it naming the rule, saves a battery of 0.25 ohm under the voltage sensor battery, removes the arm, adds a lift and names a limit switch at its lower stop, offers a roller, a servo and a continuous servo and configures a servo by its name with no motor or switch, renames the rig, deletes it only once'
       + ' asked, lists a rig in a newer format saying why it cannot be read, and fits a phone.');
 }
 

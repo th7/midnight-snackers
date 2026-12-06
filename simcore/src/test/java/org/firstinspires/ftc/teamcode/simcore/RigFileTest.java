@@ -193,7 +193,7 @@ public class RigFileTest {
 
     @Test
     public void aRigOfArmsWithoutSwitchesIsWrittenInTheFirstFormatSoASimulatorFromBeforeLiftsStillReadsIt() {
-        assertEquals(4, RigFile.FORMAT);
+        assertEquals(5, RigFile.FORMAT);
         assertEquals(1, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm())))));
         assertEquals(2, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm("lower_switch", "armDown"))))));
         assertEquals(2, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm(), aLift())))));
@@ -248,8 +248,8 @@ public class RigFileTest {
     @Test
     public void aFileStampedWithAFormatNewerThanAnyThisSimulatorReadsIsRefusedNamingTheVersion() {
         assertEquals(
-                "this rig is in format 5, newer than the 4 this simulator reads: pull develop",
-                rejection(RigFile.read(5, List.of(anArm()))));
+                "this rig is in format 6, newer than the 5 this simulator reads: pull develop",
+                rejection(RigFile.read(6, List.of(anArm()))));
         assertEquals("a rig's format is a whole number from 1, not 0.5", rejection(RigFile.read(0.5, List.of())));
         assertEquals(
                 "a rig's format is a whole number from 1, not NaN", rejection(RigFile.read(Double.NaN, List.of())));
@@ -389,5 +389,127 @@ public class RigFileTest {
         assertEquals(
                 "two devices are named 'arm', in arm and in the rig's voltage sensor",
                 rejection(RigFile.read(4, conditions("voltage_sensor", "arm"), List.of(anArm()))));
+    }
+
+    @Test
+    public void aFittedMechanismIsWrittenInTheFifthFormatSayingItRunsOnFittedValuesAndReadBack() {
+        Rig rig = Valid.value(RigFile.read(
+                5,
+                List.of(aRoller(
+                        "runs_on",
+                        "fitted",
+                        "ks_volts",
+                        2.69,
+                        "kv_volt_seconds_per_tick",
+                        0.004084,
+                        "ka_volt_seconds_squared_per_tick",
+                        0.00386))));
+
+        RigFile.Entry written = RigFile.entries(rig).get(0);
+
+        assertEquals(5, RigFile.formatOf(rig));
+        assertEquals("fitted", written.texts().get("runs_on"));
+        assertEquals(2.69, written.numbers().get("ks_volts"), 0);
+        assertEquals(0.004084, written.numbers().get("kv_volt_seconds_per_tick"), 0);
+        assertEquals(0.00386, written.numbers().get("ka_volt_seconds_squared_per_tick"), 0);
+        assertEquals(rig, Valid.value(RigFile.read(RigFile.FORMAT, RigFile.entries(rig))));
+        Rig.RollerMechanism roller = (Rig.RollerMechanism) rig.mechanisms().get(0);
+        assertEquals("fitted", roller.roller().runsOn().asked());
+    }
+
+    @Test
+    public void aMechanismPutBackOnPhysicalValuesWritesNoFittedValuesAndTheRigFallsBackToTheFormatItNeeds() {
+        Rig fitted = Valid.value(RigFile.read(
+                5,
+                List.of(anArm(
+                        "runs_on",
+                        "fitted",
+                        "ks_volts",
+                        0.5,
+                        "kv_volt_seconds_per_tick",
+                        0.004,
+                        "ka_volt_seconds_squared_per_tick",
+                        0.0001))));
+        Rig.ArmMechanism arm = (Rig.ArmMechanism) fitted.mechanisms().get(0);
+        Rig physical = Valid.value(Rig.of(
+                List.of(new Rig.ArmMechanism(arm.name(), arm.arm().runningOn(RunsOn.physical()), arm.switches()))));
+
+        RigFile.Entry written = RigFile.entries(physical).get(0);
+
+        assertEquals(1, RigFile.formatOf(physical));
+        assertEquals(null, written.texts().get("runs_on"));
+        assertEquals(null, written.numbers().get("kv_volt_seconds_per_tick"));
+        assertEquals(Valid.value(RigFile.read(1, List.of(anArm()))), physical);
+    }
+
+    @Test
+    public void aFileFromBeforeFittedValuesReadsAsPhysicalAsDoesOneSayingSo() {
+        Rig older = Valid.value(RigFile.read(4, List.of(anArm(), aLift(), aRoller())));
+        Rig saying = Valid.value(RigFile.read(5, List.of(aRoller("runs_on", "physical"))));
+
+        for (Rig.Mechanism mechanism : older.mechanisms()) {
+            RunsOn runsOn = Valid.value(RunsOn.fitted(Map.of()));
+            if (mechanism instanceof Rig.ArmMechanism arm) {
+                runsOn = arm.arm().runsOn();
+            } else if (mechanism instanceof Rig.LiftMechanism lift) {
+                runsOn = lift.lift().runsOn();
+            } else if (mechanism instanceof Rig.RollerMechanism roller) {
+                runsOn = roller.roller().runsOn();
+            }
+            assertEquals(mechanism.name() + " runs on", RunsOn.physical(), runsOn);
+        }
+        assertEquals(Valid.value(RigFile.read(3, List.of(aRoller()))), saying);
+    }
+
+    @Test
+    public void aFittedKvOutsideItsRangeIsRefusedNamingTheMechanismAndTheRule() {
+        assertEquals(
+                "mechanism 1 (roller): kV is from 4.0E-4 to 0.2 V s/tick, not 1.0",
+                rejection(RigFile.read(
+                        5,
+                        List.of(aRoller(
+                                "runs_on",
+                                "fitted",
+                                "ks_volts",
+                                2.69,
+                                "kv_volt_seconds_per_tick",
+                                1,
+                                "ka_volt_seconds_squared_per_tick",
+                                0.00386)))));
+    }
+
+    @Test
+    public void fittedValuesAreGivenWhollyAndOnlyForAMotorizedMechanismRunningOnThem() {
+        assertEquals(
+                "mechanism 1 (roller): a roller running on fitted values has a ka_volt_seconds_squared_per_tick",
+                rejection(RigFile.read(
+                        5,
+                        List.of(aRoller(
+                                "runs_on", "fitted", "ks_volts", 2.69, "kv_volt_seconds_per_tick", 0.004084)))));
+        assertEquals(
+                "mechanism 1 (arm): an arm running on physical values has no ks_volts",
+                rejection(RigFile.read(5, List.of(anArm("ks_volts", 2.69)))));
+        assertEquals(
+                "mechanism 1 (lift): a mechanism runs on physical or fitted values, not 'guessed'",
+                rejection(RigFile.read(5, List.of(aLift("runs_on", "guessed")))));
+        assertEquals(
+                "mechanism 1 (lift): a lift's runs_on is text, not 1.0",
+                rejection(RigFile.read(5, List.of(aLift("runs_on", 1)))));
+        assertEquals(
+                "mechanism 1 (roller): a roller's kv_volt_seconds_per_tick is a number, not 'fast'",
+                rejection(RigFile.read(
+                        5,
+                        List.of(aRoller(
+                                "runs_on",
+                                "fitted",
+                                "ks_volts",
+                                2.69,
+                                "kv_volt_seconds_per_tick",
+                                "fast",
+                                "ka_volt_seconds_squared_per_tick",
+                                0.00386)))));
+        assertEquals(
+                "mechanism 1 (wrist): a servo has no runs_on",
+                rejection(RigFile.read(5, List.of(aServo("runs_on", "fitted")))));
     }
 }
