@@ -75,7 +75,7 @@ public final class RigDeadWheel {
 
     @Override
     public String toString() {
-        return place.label() + " on " + port + ", " + inPerTick + " in a tick, " + offsetMetres + " m off the centre, "
+        return place.label() + " on " + port + ", " + inPerTick + " in a tick, " + offsetMetres + " m off the center, "
                 + counts.asked();
     }
 }

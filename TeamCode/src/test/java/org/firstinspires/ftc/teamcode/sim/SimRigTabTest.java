@@ -53,6 +53,19 @@ public class SimRigTabTest {
             + "\"lower_stop_m\":0,\"upper_stop_m\":0.6,\"start_m\":0}]}";
     static final String SERVO_WRIST = "{\"mechanisms\":[{\"kind\":\"servo\",\"name\":\"servo\","
             + "\"servo_name\":\"wrist\",\"direction\":\"counterclockwise\",\"slew_s_per_60deg\":0.168,\"start_deg\":0}]}";
+    static final String MECANUM_REVERSED = "{\"mechanisms\":[{\"kind\":\"mecanum\",\"name\":\"drivetrain\","
+            + "\"motor\":\"REV HD Hex (bare)\",\"left_front\":\"leftFront\","
+            + "\"left_front_direction\":\"drives_backward\",\"right_front\":\"rightFront\","
+            + "\"right_front_direction\":\"drives_backward\",\"left_back\":\"leftBack\","
+            + "\"left_back_direction\":\"drives_forward\",\"right_back\":\"rightBack\","
+            + "\"right_back_direction\":\"drives_backward\",\"gear_ratio\":20,\"wheel_diameter_m\":0.075,"
+            + "\"mass_kg\":15,\"track_width_m\":0.35,\"wheelbase_m\":0.3,\"traction_m_s2\":8}]}";
+    static final String MECANUM_SENSED = MECANUM_REVERSED.replace(
+            "\"traction_m_s2\":8}", "\"traction_m_s2\":8,\"imu\":\"imu\",\"imu_logo\":\"RIGHT\",\"imu_usb\":\"UP\"}");
+    static final String MECANUM_ODOMETERED = MECANUM_SENSED.replace(
+            "\"imu_usb\":\"UP\"}",
+            "\"imu_usb\":\"UP\",\"parallel_port\":\"rightBack\",\"parallel_direction\":\"counts_down\","
+                    + "\"parallel_in_per_tick\":0.0005433029,\"parallel_offset_m\":-0.00635}");
     static final String NEWER = "{\"format\": 99, \"mechanisms\": []}";
 
     @Rule
@@ -123,6 +136,12 @@ public class SimRigTabTest {
         asked(bench, "PUT", "/rigs/" + NAMED, EMPTIED);
         answers.add("servoed", answer(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=servo", ""));
         answers.add("wristed", answer(bench, "PUT", "/rigs/" + NAMED, SERVO_WRIST));
+        asked(bench, "PUT", "/rigs/" + NAMED, EMPTIED);
+        answers.add("mecanumed", answer(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=mecanum", ""));
+        answers.add("reversed", answer(bench, "PUT", "/rigs/" + NAMED, MECANUM_REVERSED));
+        answers.add("imued", answer(bench, "PUT", "/rigs/" + NAMED, MECANUM_SENSED));
+        answers.add("odometered", answer(bench, "PUT", "/rigs/" + NAMED, MECANUM_ODOMETERED));
+        answers.add("secondDrivetrain", answer(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=tank", ""));
         asked(bench, "PUT", "/rigs/" + NAMED, EMPTIED);
         answers.add("renamed", answer(bench, "POST", "/rigs/" + NAMED + "/rename?to=" + RENAMED, ""));
         answers.add("deleted", answer(bench, "DELETE", "/rigs/" + RENAMED, ""));
@@ -219,6 +238,27 @@ public class SimRigTabTest {
     }
 
     @Test
+    public void aMecanumGivenAnImuAndADeadWheelFromTheTabIsWrittenInTheSixthFormatAndASecondDrivetrainRefused()
+            throws IOException {
+        SimBench bench = aBench();
+
+        asked(bench, "POST", "/rigs?name=" + NAMED, "");
+        asked(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=mecanum", "");
+        TinyHttpServer.Response saved = asked(bench, "PUT", "/rigs/" + NAMED, MECANUM_ODOMETERED);
+        TinyHttpServer.Response second = asked(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=tank", "");
+
+        String file = new String(Files.readAllBytes(rigs.resolve(NAMED + ".json")), StandardCharsets.UTF_8);
+        assertEquals(200, saved.status);
+        assertTrue(file, file.contains("\"format\": 6"));
+        assertTrue(file, file.contains("\"right_back_direction\": \"drives_backward\""));
+        assertTrue(file, file.contains("\"imu_logo\": \"RIGHT\""));
+        assertTrue(file, file.contains("\"parallel_port\": \"rightBack\""));
+        assertEquals(400, second.status);
+        assertTrue(second.body, second.body.contains("a rig holds one drivetrain at most"));
+        assertTrue(file, !file.contains("drivetrain2"));
+    }
+
+    @Test
     public void whatTheRigTabsBrowserCheckIsAnsweredIsShapedAsTheBenchAnswersIt() throws IOException {
         String answered = whatTheBenchAnswersTheTab();
 
@@ -259,7 +299,10 @@ public class SimRigTabTest {
                 SAGGING,
                 EMPTIED,
                 LIFT_SWITCHED,
-                SERVO_WRIST)) {
+                SERVO_WRIST,
+                MECANUM_REVERSED,
+                MECANUM_SENSED,
+                MECANUM_ODOMETERED)) {
             assertTrue(THE_CHECK + " expects the tab to send " + sent, check.contains("'" + sent + "'"));
         }
     }

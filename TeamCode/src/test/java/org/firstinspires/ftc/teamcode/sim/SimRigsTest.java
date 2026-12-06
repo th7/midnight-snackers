@@ -454,4 +454,52 @@ public class SimRigsTest {
         assertEquals(3, kinds.get(1).getAsJsonObject().getAsJsonArray("fitted").size());
         assertEquals(0, servo.getAsJsonArray("fitted").size());
     }
+
+    @Test
+    public void theListingOffersAMecanumWithEachWheelsNameAndWayAndItsOptionalParts() {
+        JsonObject mecanum = json(rigs.listing()).getAsJsonArray("kinds").get(5).getAsJsonObject();
+
+        assertEquals("mecanum", mecanum.get("kind").getAsString());
+        JsonObject way = mecanum.getAsJsonArray("texts").get(9).getAsJsonObject();
+        assertEquals("right_back_direction", way.get("key").getAsString());
+        assertEquals("Right back on positive power", way.get("label").getAsString());
+        assertEquals("drives_forward", way.get("byDefault").getAsString());
+        assertEquals(
+                "drives_backward",
+                way.getAsJsonArray("options")
+                        .get(1)
+                        .getAsJsonObject()
+                        .get("name")
+                        .getAsString());
+        JsonObject parallel = mecanum.getAsJsonArray("groups").get(1).getAsJsonObject();
+        assertEquals("parallel", parallel.get("key").getAsString());
+        assertEquals("Parallel dead wheel", parallel.get("label").getAsString());
+        JsonObject port = parallel.getAsJsonArray("texts").get(0).getAsJsonObject();
+        assertEquals("parallel_port", port.get("key").getAsString());
+        assertEquals("right_back", port.get("byDefaultFrom").getAsString());
+        assertEquals(4, port.getAsJsonArray("ports").size());
+        assertEquals(
+                "parallel_offset_m",
+                parallel.getAsJsonArray("values")
+                        .get(1)
+                        .getAsJsonObject()
+                        .get("name")
+                        .getAsString());
+        assertEquals(6, mecanum.getAsJsonArray("values").size());
+        assertEquals(0, mecanum.getAsJsonArray("fitted").size());
+    }
+
+    @Test
+    public void aRigOfferedADrivetrainTakesOneAndRefusesASecondSayingWhy() {
+        rigs.create("drive-test");
+
+        Response added = rigs.add("drive-test", "tank");
+        Response refused = rigs.add("drive-test", "mecanum");
+
+        assertEquals(200, added.status);
+        assertEquals(400, refused.status);
+        assertEquals(
+                "a rig holds one drivetrain at most, not two: drivetrain and drivetrain2",
+                json(refused).get("rule").getAsString());
+    }
 }

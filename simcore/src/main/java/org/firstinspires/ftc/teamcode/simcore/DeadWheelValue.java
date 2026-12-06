@@ -13,9 +13,9 @@ public enum DeadWheelValue implements MechanismValue {
     PARALLEL_OFFSET(
             DeadWheelPlace.PARALLEL,
             "offset_m",
-            "Offset from the centre",
+            "Offset from the center",
             "m",
-            "How far left of the centre the parallel wheel rolls, negative to the right.",
+            "How far left of the center the parallel wheel rolls, negative to the right.",
             -0.00635,
             -1,
             1),
@@ -31,9 +31,9 @@ public enum DeadWheelValue implements MechanismValue {
     PERPENDICULAR_OFFSET(
             DeadWheelPlace.PERPENDICULAR,
             "offset_m",
-            "Offset from the centre",
+            "Offset from the center",
             "m",
-            "How far forward of the centre the perpendicular wheel rolls, negative behind it.",
+            "How far forward of the center the perpendicular wheel rolls, negative behind it.",
             -0.0889,
             -1,
             1);

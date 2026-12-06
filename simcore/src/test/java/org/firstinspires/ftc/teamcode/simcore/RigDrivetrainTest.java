@@ -372,7 +372,7 @@ public class RigDrivetrainTest {
                 rejection(
                         RigDeadWheel.of(DeadWheelPlace.PARALLEL, named("rightBack"), 0, 0, DeadWheelCount.COUNTS_UP)));
         assertEquals(
-                "Offset from the centre is from -1.0 to 1.0 m, not 2.0",
+                "Offset from the center is from -1.0 to 1.0 m, not 2.0",
                 rejection(RigDeadWheel.of(
                         DeadWheelPlace.PERPENDICULAR, named("rightBack"), 0.001, 2, DeadWheelCount.COUNTS_UP)));
     }

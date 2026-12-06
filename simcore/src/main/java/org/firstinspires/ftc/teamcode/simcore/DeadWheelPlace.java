@@ -5,12 +5,10 @@ import java.util.Locale;
 public enum DeadWheelPlace {
     PARALLEL(
             "Parallel dead wheel",
-            "rightBack",
             "Its count rises as the drivetrain goes forward, with its port's motor direction left forward.",
             "Its count falls as the drivetrain goes forward, with its port's motor direction left forward."),
     PERPENDICULAR(
             "Perpendicular dead wheel",
-            "leftFront",
             "Its count rises as the drivetrain goes left, with its port's motor direction left forward.",
             "Its count falls as the drivetrain goes left, with its port's motor direction left forward.");
 
@@ -18,13 +16,11 @@ public enum DeadWheelPlace {
     public static final String DIRECTION = "direction";
 
     private final String label;
-    private final String portByDefault;
     private final String countsUpSays;
     private final String countsDownSays;
 
-    DeadWheelPlace(String label, String portByDefault, String countsUpSays, String countsDownSays) {
+    DeadWheelPlace(String label, String countsUpSays, String countsDownSays) {
         this.label = label;
-        this.portByDefault = portByDefault;
         this.countsUpSays = countsUpSays;
         this.countsDownSays = countsDownSays;
     }
@@ -41,8 +37,11 @@ public enum DeadWheelPlace {
         return label;
     }
 
-    public String portByDefault() {
-        return portByDefault;
+    public DriveSlot portByDefault(DriveLayout layout) {
+        return switch (layout) {
+            case MECANUM -> this == PARALLEL ? DriveSlot.RIGHT_BACK : DriveSlot.LEFT_FRONT;
+            case TANK -> this == PARALLEL ? DriveSlot.RIGHT : DriveSlot.LEFT;
+        };
     }
 
     public String says(DeadWheelCount counts) {

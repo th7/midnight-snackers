@@ -20,6 +20,9 @@ const TOO_FAST = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex 
 const EMPTIED = '{"mechanisms":[]}';
 const LIFT_SWITCHED = '{"mechanisms":[{"kind":"lift","name":"lift","motor":"REV HD Hex (bare)","motor_name":"lift","direction":"raises","lower_switch":"liftDown","gear_ratio":20,"spool_diameter_m":0.04,"mass_kg":1,"lower_stop_m":0,"upper_stop_m":0.6,"start_m":0}]}';
 const SERVO_WRIST = '{"mechanisms":[{"kind":"servo","name":"servo","servo_name":"wrist","direction":"counterclockwise","slew_s_per_60deg":0.168,"start_deg":0}]}';
+const MECANUM_REVERSED = '{"mechanisms":[{"kind":"mecanum","name":"drivetrain","motor":"REV HD Hex (bare)","left_front":"leftFront","left_front_direction":"drives_backward","right_front":"rightFront","right_front_direction":"drives_backward","left_back":"leftBack","left_back_direction":"drives_forward","right_back":"rightBack","right_back_direction":"drives_backward","gear_ratio":20,"wheel_diameter_m":0.075,"mass_kg":15,"track_width_m":0.35,"wheelbase_m":0.3,"traction_m_s2":8}]}';
+const MECANUM_SENSED = '{"mechanisms":[{"kind":"mecanum","name":"drivetrain","motor":"REV HD Hex (bare)","left_front":"leftFront","left_front_direction":"drives_backward","right_front":"rightFront","right_front_direction":"drives_backward","left_back":"leftBack","left_back_direction":"drives_forward","right_back":"rightBack","right_back_direction":"drives_backward","gear_ratio":20,"wheel_diameter_m":0.075,"mass_kg":15,"track_width_m":0.35,"wheelbase_m":0.3,"traction_m_s2":8,"imu":"imu","imu_logo":"RIGHT","imu_usb":"UP"}]}';
+const MECANUM_ODOMETERED = '{"mechanisms":[{"kind":"mecanum","name":"drivetrain","motor":"REV HD Hex (bare)","left_front":"leftFront","left_front_direction":"drives_backward","right_front":"rightFront","right_front_direction":"drives_backward","left_back":"leftBack","left_back_direction":"drives_forward","right_back":"rightBack","right_back_direction":"drives_backward","gear_ratio":20,"wheel_diameter_m":0.075,"mass_kg":15,"track_width_m":0.35,"wheelbase_m":0.3,"traction_m_s2":8,"imu":"imu","imu_logo":"RIGHT","imu_usb":"UP","parallel_port":"rightBack","parallel_direction":"counts_down","parallel_in_per_tick":0.0005433029,"parallel_offset_m":-0.00635}]}';
 const WIDE = { width: 1280, height: 900 };
 const PHONE = { width: 320, height: 568 };
 
@@ -73,6 +76,11 @@ const ROUTES = {
   [`PUT /sim/rigs/${NAMED} ${canonical(LIFT_SWITCHED)}`]: ['switched', 200],
   [`POST /sim/rigs/${NAMED}/mechanisms?kind=servo`]: ['servoed', 200],
   [`PUT /sim/rigs/${NAMED} ${canonical(SERVO_WRIST)}`]: ['wristed', 200],
+  [`POST /sim/rigs/${NAMED}/mechanisms?kind=mecanum`]: ['mecanumed', 200],
+  [`PUT /sim/rigs/${NAMED} ${canonical(MECANUM_REVERSED)}`]: ['reversed', 200],
+  [`PUT /sim/rigs/${NAMED} ${canonical(MECANUM_SENSED)}`]: ['imued', 200],
+  [`PUT /sim/rigs/${NAMED} ${canonical(MECANUM_ODOMETERED)}`]: ['odometered', 200],
+  [`POST /sim/rigs/${NAMED}/mechanisms?kind=tank`]: ['secondDrivetrain', 400],
   [`POST /sim/rigs/${NAMED}/rename?to=${RENAMED}`]: ['renamed', 200],
   [`DELETE /sim/rigs/${RENAMED}`]: ['deleted', 200]
 };
@@ -420,6 +428,66 @@ async function anAddedServoIsConfiguredByItsServoNameAndHasNoMotorOrSwitch(page)
   check(lastSent() === `PUT /sim/rigs/${NAMED} ${canonical(EMPTIED)}`, `removing the servo sent ${lastSent()}`);
 }
 
+async function savedOnceShown(page, key) {
+  return untilTrue(page, (asked) => document.getElementById('rig-message').textContent.indexOf('Saved') === 0
+      && document.querySelector(`#rig [data-mechanism="0"][data-value="${asked}"] button.reset.unneeded`) !== null, key);
+}
+
+async function anAddedMecanumNamesEachWheelTakesAnImuAndADeadWheelAndRefusesASecondDrivetrain(page) {
+  await page.locator('#rig-add [data-kind="mecanum"]').click(WHILE_A_VIEW_DRAWS);
+  check(await untilTrue(page, () => document.querySelectorAll('#rig-mechanisms details[data-kind="mecanum"]').length === 1),
+        'adding a mecanum does not set it out');
+  check(lastSent() === `POST /sim/rigs/${NAMED}/mechanisms?kind=mecanum`, `adding a mecanum sent ${lastSent()}`);
+  const mecanum = ANSWERED.listing.kinds.find((kind) => kind.kind === 'mecanum');
+  for (const text of mecanum.texts) {
+    const label = await page.locator(`#rig [data-mechanism="0"][data-value="${text.key}"] .setting-label`).textContent();
+    check(label === text.label, `the mecanum's ${text.key} is labeled "${label}", not "${text.label}"`);
+  }
+  const leftFront = await valueField(page, 'left_front').inputValue();
+  check(leftFront === 'leftFront', `the left front motor is configured as ${leftFront}, not leftFront`);
+  for (const group of mecanum.groups) {
+    const part = await valueField(page, `${group.key}_part`).inputValue();
+    check(part === 'without', `a new mecanum's ${group.label} is ${part}, not none`);
+    check(await valueField(page, group.texts[0].key).count() === 0,
+          `a mecanum without its ${group.label} sets out its ${group.texts[0].key}`);
+  }
+
+  await valueField(page, 'right_back_direction').selectOption('drives_backward');
+  check(await untilSent(MECANUM_REVERSED), `reversing the right back wheel sent ${lastSent()}`);
+  check(await savedOnceShown(page, 'right_back_direction'), `reversing the right back wheel says "${await message(page)}"`);
+
+  await valueField(page, 'imu_part').selectOption('with');
+  check(await untilSent(MECANUM_SENSED), `giving the mecanum an IMU sent ${lastSent()}`);
+  check(await untilTrue(page, () => document.getElementById('rig-value-0-imu_logo') !== null),
+        'a mecanum given an IMU does not set out which way its hub faces');
+  const logo = await valueField(page, 'imu_logo').inputValue();
+  check(logo === 'RIGHT', `the hub's logo faces ${logo}, not RIGHT`);
+
+  await valueField(page, 'parallel_part').selectOption('with');
+  check(await untilSent(MECANUM_ODOMETERED), `giving the mecanum a parallel dead wheel sent ${lastSent()}`);
+  check(await untilTrue(page, () => document.getElementById('rig-value-0-parallel_port') !== null),
+        'a mecanum given a parallel dead wheel does not set out its port');
+  const ports = await valueField(page, 'parallel_port').locator('option').evaluateAll((all) => all.map((one) => one.value));
+  check(ports.join(',') === 'leftFront,rightFront,leftBack,rightBack',
+        `the parallel dead wheel may be read on ${ports.join(', ')}, not the mecanum's four motors`);
+  const port = await valueField(page, 'parallel_port').inputValue();
+  check(port === 'rightBack', `the parallel dead wheel is read on ${port}, not rightBack`);
+  const offset = await valueField(page, 'parallel_offset_m').inputValue();
+  check(Number(offset) === -0.00635, `the parallel dead wheel sits ${offset} m off the center, not -0.00635`);
+
+  await page.locator('#rig-add [data-kind="tank"]').click(WHILE_A_VIEW_DRAWS);
+  check(await untilTrue(page, (rule) => document.getElementById('rig-message').textContent.includes(rule),
+                        ANSWERED.secondDrivetrain.rule),
+        `adding a tank to a rig with a mecanum says "${await message(page)}"`);
+  check(lastSent() === `POST /sim/rigs/${NAMED}/mechanisms?kind=tank`, `adding a tank sent ${lastSent()}`);
+  check(await page.locator('#rig-mechanisms details').count() === 1, 'a refused tank is set out');
+
+  await page.locator('#rig-mechanisms summary .remove').click(WHILE_A_VIEW_DRAWS);
+  check(await untilTrue(page, () => document.querySelectorAll('#rig-mechanisms details').length === 0),
+        'removing the mecanum leaves it set out');
+  check(lastSent() === `PUT /sim/rigs/${NAMED} ${canonical(EMPTIED)}`, `removing the mecanum sent ${lastSent()}`);
+}
+
 async function aRigIsRenamedAndDeletedOnlyOnceAsked(page) {
   await page.locator('#rig-rename-name').fill(RENAMED);
   await page.locator('#rig-rename').click(WHILE_A_VIEW_DRAWS);
@@ -481,6 +549,7 @@ async function main() {
     await aRemovedArmIsGoneFromTheFile(page);
     await anAddedLiftTakesALimitSwitchAtItsLowerStopByName(page);
     await anAddedServoIsConfiguredByItsServoNameAndHasNoMotorOrSwitch(page);
+    await anAddedMecanumNamesEachWheelTakesAnImuAndADeadWheelAndRefusesASecondDrivetrain(page);
     await aRigIsRenamedAndDeletedOnlyOnceAsked(page);
     const broke = await page.evaluate(() => window.simulatorPage.broke);
     check(broke.length === 0, `the dashboard broke: ${JSON.stringify(broke)}`);
@@ -510,7 +579,7 @@ async function main() {
   }
   console.log('the Rig tab comes after Robot, refuses a rig named as no file can be saying why, creates arm-test,'
       + ' adds an arm setting out its values with their labels, units and ranges, saves the whole rig on a change,'
-      + ' refuses a gear ratio of 0 beside it saving nothing, puts the arm on fitted kS, kV and kA and refuses a kV of 1 beside it, puts it back on its physical values, sets out the rig\'s conditions with their labels, units and ranges, refuses a freshest battery below the flattest beside it naming the rule, saves a battery of 0.25 ohm under the voltage sensor battery, removes the arm, adds a lift and names a limit switch at its lower stop, offers a roller, a servo and a continuous servo and configures a servo by its name with no motor or switch, renames the rig, deletes it only once'
+      + ' refuses a gear ratio of 0 beside it saving nothing, puts the arm on fitted kS, kV and kA and refuses a kV of 1 beside it, puts it back on its physical values, sets out the rig\'s conditions with their labels, units and ranges, refuses a freshest battery below the flattest beside it naming the rule, saves a battery of 0.25 ohm under the voltage sensor battery, removes the arm, adds a lift and names a limit switch at its lower stop, offers a roller, a servo and a continuous servo and configures a servo by its name with no motor or switch, adds a mecanum naming each wheel, reverses its right back wheel, gives it an IMU and a parallel dead wheel read on its right back motor, refuses a tank beside it naming the rule, renames the rig, deletes it only once'
       + ' asked, lists a rig in a newer format saying why it cannot be read, and fits a phone.');
 }
 

@@ -2407,18 +2407,39 @@
       });
     }
 
+    function holds(mechanism, group) {
+      return Object.prototype.hasOwnProperty.call(mechanism, group.texts[0].key);
+    }
+
+    function withOrWithout(one, part) {
+      var group = part.group;
+      if (valueOf(part) === 'with') {
+        group.texts.forEach(function (text) {
+          if (text.key in one) { return; }
+          one[text.key] = text.ports ? one[text.byDefaultFrom] : text.byDefault;
+        });
+        group.values.forEach(function (value) { if (!(value.name in one)) { one[value.name] = value.byDefault; } });
+        return;
+      }
+      group.texts.forEach(function (text) { delete one[text.key]; });
+      group.values.forEach(function (value) { delete one[value.name]; });
+    }
+
     function mechanismsAsked(without) {
       var rig = rigOf(chosen);
       var mechanisms = [];
       (rig.mechanisms || []).forEach(function (mechanism, index) {
         if (index === without) { return; }
         var one = { kind: mechanism.kind };
+        var parts = [];
         fields.forEach(function (field) {
           if (field.index !== index) { return; }
+          if (field.group) { parts.push(field); return; }
           var value = valueOf(field);
           if (field.optional && value.trim() === '') { return; }
           one[field.key] = field.optional ? value.trim() : value;
         });
+        parts.forEach(function (part) { withOrWithout(one, part); });
         var fitted = (kindOf(mechanism.kind) || {}).fitted || [];
         if (one.runs_on === 'fitted') {
           fitted.forEach(function (value) { if (!(value.name in one)) { one[value.name] = value.byDefault; } });
@@ -2446,7 +2467,9 @@
       fields.forEach(function (field) {
         var mechanism = !rig ? null : field.index === CONDITIONS ? rig.conditions || null
           : rig.mechanisms ? rig.mechanisms[field.index] : null;
-        if (mechanism && Object.prototype.hasOwnProperty.call(mechanism, field.key)) {
+        if (mechanism && field.group) {
+          field.saved = holds(mechanism, field.group) ? 'with' : 'without';
+        } else if (mechanism && Object.prototype.hasOwnProperty.call(mechanism, field.key)) {
           field.saved = mechanism[field.key];
         } else if (mechanism && field.optional) {
           field.saved = '';
@@ -2536,6 +2559,13 @@
         options = (kind.directions || []).map(function (way) { return { name: way.name, label: way.says }; });
       } else if (text.options) {
         options = text.options;
+      } else if (text.ports) {
+        options = text.ports.filter(function (slot) { return Object.prototype.hasOwnProperty.call(mechanism, slot); })
+          .map(function (slot) { return { name: mechanism[slot], label: mechanism[slot] }; });
+        if (Object.prototype.hasOwnProperty.call(mechanism, text.key)
+            && !options.some(function (option) { return option.name === mechanism[text.key]; })) {
+          options.push({ name: mechanism[text.key], label: mechanism[text.key] });
+        }
       }
       if (options) {
         input = document.createElement('select');
@@ -2564,6 +2594,27 @@
         one.summaryOf = summaryOf;
       }
       var says = el('p', 'says', text.says);
+      says.id = made.id + '-says';
+      made.row.appendChild(says);
+      return made.row;
+    }
+
+    function partRow(index, mechanism, group) {
+      var key = group.key + '_part';
+      var made = settingRow(index, key, group.label, 'text');
+      var input = document.createElement('select');
+      [{ name: 'without', label: 'None' }, { name: 'with', label: 'One, set out below' }].forEach(function (option) {
+        var one = el('option', '', option.label);
+        one.value = option.name;
+        input.appendChild(one);
+      });
+      var saved = holds(mechanism, group) ? 'with' : 'without';
+      input.id = made.id;
+      input.value = saved;
+      made.control.appendChild(input);
+      field({ index: index, key: key, number: false, label: group.label, input: input, saved: saved, group: group,
+              rerenders: true }, made.row, made.control);
+      var says = el('p', 'says', group.says);
       says.id = made.id + '-says';
       made.row.appendChild(says);
       return made.row;
@@ -2616,13 +2667,21 @@
       details.appendChild(summary);
       if (kind && kind.says) { details.appendChild(el('p', 'says group-says', kind.says)); }
       if (!kind) { return details; }
-      (TEXTS[mechanism.kind] || []).forEach(function (text) {
+      (kind.texts || TEXTS[mechanism.kind] || []).forEach(function (text) {
         details.appendChild(textRow(index, mechanism, kind, text, details, summaryOf));
       });
       (kind.values || []).forEach(function (value) { details.appendChild(numberRow(index, mechanism, value)); });
       if (mechanism.runs_on === 'fitted') {
         (kind.fitted || []).forEach(function (value) { details.appendChild(numberRow(index, mechanism, value)); });
       }
+      (kind.groups || []).forEach(function (group) {
+        details.appendChild(partRow(index, mechanism, group));
+        if (!holds(mechanism, group)) { return; }
+        group.texts.forEach(function (text) {
+          details.appendChild(textRow(index, mechanism, kind, text, details, summaryOf));
+        });
+        group.values.forEach(function (value) { details.appendChild(numberRow(index, mechanism, value)); });
+      });
       return details;
     }
 

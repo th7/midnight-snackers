@@ -2214,8 +2214,7 @@ not a rig's.
 **Mechanism kind** — What a rig's mechanism is built from: a mecanum or tank
 drivetrain, an arm, a lift, a roller, a positional servo or a continuous servo,
 each with the sensors it may carry.
-The bench runs all of them; the **Rig tab** offers the **arm**, the **lift**, the
-**roller**, the **positional servo** and the **continuous servo** so far.
+The bench runs all of them, and the **Rig tab** offers each.
 
 **Arm** — A **mechanism kind**: a rigid arm on a pivot, turned through a gear
 ratio by one REV motor, the HD Hex bare or the Core Hex, modeled from REV's
@@ -2366,6 +2365,12 @@ label, unit and range, and under them the rig's **conditions** the same way.
 An arm, a lift or a roller offers what it **runs on**, and on fitted values sets out
 its kS, kV and kA beneath its other values; put back on physical values, they are
 dropped from the file.
+A **drivetrain** sets out each motor's configured name and which way positive
+power drives its wheel, and offers each part it may have, a tank's second motors,
+the **IMU** and each **rig dead wheel**: given one, its fields are set out at what
+it holds until said otherwise, a dead wheel read on the encoder port of the motor
+it is plugged into on Reginald, and taken away, they are dropped from the file. A
+second drivetrain is refused naming the rule.
 Each change saves the whole rig, the conditions carrying only those changed from
 as built: a rig the core refuses names the rule beside the value changed and
 nothing is saved. Under the rig, an op mode from the same catalog as Simulate

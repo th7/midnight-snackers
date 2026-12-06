@@ -16,6 +16,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.firstinspires.ftc.teamcode.sim.TinyHttpServer.Response;
 import org.firstinspires.ftc.teamcode.simcore.Checked;
+import org.firstinspires.ftc.teamcode.simcore.DriveLayout;
+import org.firstinspires.ftc.teamcode.simcore.DrivetrainForm;
 import org.firstinspires.ftc.teamcode.simcore.FittedValue;
 import org.firstinspires.ftc.teamcode.simcore.MechanismKind;
 import org.firstinspires.ftc.teamcode.simcore.MechanismValue;
@@ -327,9 +329,6 @@ final class SimRigs {
     private static JsonArray kindsJson() {
         JsonArray kinds = new JsonArray();
         for (MechanismKind kind : MechanismKind.values()) {
-            if (kind.drivetrain()) {
-                continue;
-            }
             JsonObject one = new JsonObject();
             one.addProperty("kind", kind.asked());
             one.addProperty("label", kind.label());
@@ -342,7 +341,10 @@ final class SimRigs {
                 }
             }
             one.add("motors", motors);
-            one.add("fitted", valuesJson(kind.turnedByAMotor() ? List.of(FittedValue.values()) : List.of()));
+            one.add(
+                    "fitted",
+                    valuesJson(
+                            kind.turnedByAMotor() && !kind.drivetrain() ? List.of(FittedValue.values()) : List.of()));
             JsonArray directions = new JsonArray();
             for (MechanismKind.Direction direction : kind.directions()) {
                 JsonObject way = new JsonObject();
@@ -352,6 +354,22 @@ final class SimRigs {
             }
             one.add("directions", directions);
             one.add("switches", GSON.toJsonTree(kind.stopsAtLimitSwitches() ? RigFile.switchTexts() : List.of()));
+            for (DriveLayout layout : DriveLayout.values()) {
+                if (layout.kind() == kind) {
+                    one.add("texts", textsJson(DrivetrainForm.texts(layout)));
+                    JsonArray groups = new JsonArray();
+                    for (DrivetrainForm.Group group : DrivetrainForm.groups(layout)) {
+                        JsonObject part = new JsonObject();
+                        part.addProperty("key", group.key());
+                        part.addProperty("label", group.label());
+                        part.addProperty("says", group.says());
+                        part.add("texts", textsJson(group.texts()));
+                        part.add("values", valuesJson(group.values()));
+                        groups.add(part);
+                    }
+                    one.add("groups", groups);
+                }
+            }
             kinds.add(one);
         }
         return kinds;
@@ -371,6 +389,34 @@ final class SimRigs {
             values.add(described);
         }
         return values;
+    }
+
+    private static JsonArray textsJson(List<DrivetrainForm.Text> texts) {
+        JsonArray json = new JsonArray();
+        for (DrivetrainForm.Text text : texts) {
+            JsonObject one = new JsonObject();
+            one.addProperty("key", text.key());
+            one.addProperty("label", text.label());
+            one.addProperty("says", text.says());
+            if (text instanceof DrivetrainForm.Text.Named named) {
+                one.addProperty("byDefault", named.byDefault());
+            } else if (text instanceof DrivetrainForm.Text.Chosen chosen) {
+                one.addProperty("byDefault", chosen.byDefault());
+                JsonArray options = new JsonArray();
+                for (MechanismKind.Direction choice : chosen.choices()) {
+                    JsonObject option = new JsonObject();
+                    option.addProperty("name", choice.asked());
+                    option.addProperty("label", choice.says());
+                    options.add(option);
+                }
+                one.add("options", options);
+            } else if (text instanceof DrivetrainForm.Text.Port port) {
+                one.addProperty("byDefaultFrom", port.byDefault());
+                one.add("ports", GSON.toJsonTree(port.motors()));
+            }
+            json.add(one);
+        }
+        return json;
     }
 
     private static Response refused(int status, String rule) {

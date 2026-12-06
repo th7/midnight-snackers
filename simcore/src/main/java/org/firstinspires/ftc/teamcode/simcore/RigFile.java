@@ -49,26 +49,17 @@ public final class RigFile {
     }
 
     public static List<String> drivetrainTexts(DriveLayout layout) {
-        List<String> texts = new ArrayList<>(List.of(KIND, NAME, MOTOR));
-        for (DriveSlot slot : layout.needed()) {
-            texts.add(slot.asked());
-            texts.add(slot.directionAsked());
+        List<String> texts = new ArrayList<>(List.of(KIND));
+        for (DrivetrainForm.Text text : DrivetrainForm.texts(layout)) {
+            texts.add(text.key());
         }
         return texts;
     }
 
     public static List<List<String>> drivetrainGroups(DriveLayout layout) {
         List<List<String>> groups = new ArrayList<>();
-        for (DriveSlot slot : layout.optional()) {
-            groups.add(List.of(slot.asked(), slot.directionAsked()));
-        }
-        groups.add(List.of(RigImu.NAME, RigImu.LOGO, RigImu.USB));
-        for (DeadWheelPlace place : DeadWheelPlace.values()) {
-            groups.add(List.of(
-                    place.key(DeadWheelPlace.PORT),
-                    place.key(DeadWheelPlace.DIRECTION),
-                    DeadWheelValue.inPerTick(place).asked(),
-                    DeadWheelValue.offset(place).asked()));
+        for (DrivetrainForm.Group group : DrivetrainForm.groups(layout)) {
+            groups.add(group.keys());
         }
         return groups;
     }
@@ -478,13 +469,12 @@ public final class RigFile {
         }
         List<String> optionalTexts = new ArrayList<>();
         List<String> optionalNumbers = new ArrayList<>();
-        for (List<String> group : drivetrainGroups(layout)) {
-            for (String key : group) {
-                if (key.endsWith("_in_per_tick") || key.endsWith("_offset_m")) {
-                    optionalNumbers.add(key);
-                } else {
-                    optionalTexts.add(key);
-                }
+        for (DrivetrainForm.Group group : DrivetrainForm.groups(layout)) {
+            for (DrivetrainForm.Text optional : group.texts()) {
+                optionalTexts.add(optional.key());
+            }
+            for (MechanismValue optional : group.values()) {
+                optionalNumbers.add(optional.asked());
             }
         }
         Set<String> given = new LinkedHashSet<>(entry.texts().keySet());
