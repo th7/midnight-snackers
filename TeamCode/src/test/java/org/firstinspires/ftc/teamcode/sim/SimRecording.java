@@ -13,6 +13,7 @@ import org.firstinspires.ftc.teamcode.simcore.Flywheels;
 import org.firstinspires.ftc.teamcode.simcore.Handover;
 import org.firstinspires.ftc.teamcode.simcore.Intake;
 import org.firstinspires.ftc.teamcode.simcore.Launch;
+import org.firstinspires.ftc.teamcode.simcore.RigWorld;
 import org.firstinspires.ftc.teamcode.simcore.RobotDescription;
 import org.firstinspires.ftc.teamcode.simcore.Spinner;
 
@@ -55,6 +56,12 @@ public final class SimRecording implements SimReplayPage.Source {
         }
     }
 
+    public sealed interface Where {
+        record OnTheField() implements Where {}
+
+        record OnARig(List<RigWorld.Reading> arms, List<String> idled) implements Where {}
+    }
+
     public static final class Tick {
         public final double seconds;
         public final Pose2d truePose;
@@ -77,6 +84,8 @@ public final class SimRecording implements SimReplayPage.Source {
 
         public final Mechanisms mechanisms;
 
+        public final Where where;
+
         private Tick(Builder building) {
             this.seconds = building.seconds;
             this.truePose = building.truePose;
@@ -89,6 +98,7 @@ public final class SimRecording implements SimReplayPage.Source {
             this.scored = building.scored;
             this.tilt = building.tilt;
             this.mechanisms = building.mechanisms;
+            this.where = building.where;
         }
 
         public static Builder at(
@@ -108,6 +118,7 @@ public final class SimRecording implements SimReplayPage.Source {
             private Map<String, Integer> scored = Map.of();
             private Map<String, Double> tilt = Map.of();
             private Mechanisms mechanisms = Mechanisms.NONE;
+            private Where where = new Where.OnTheField();
 
             private Builder(
                     double seconds, Pose2d truePose, String step, double[] wheelPowers, List<TelemetryPacket> packets) {
@@ -141,6 +152,11 @@ public final class SimRecording implements SimReplayPage.Source {
 
             public Builder turning(Mechanisms mechanisms) {
                 this.mechanisms = mechanisms;
+                return this;
+            }
+
+            public Builder onARig(List<RigWorld.Reading> arms, List<String> idled) {
+                this.where = new Where.OnARig(List.copyOf(arms), List.copyOf(idled));
                 return this;
             }
 
@@ -181,8 +197,8 @@ public final class SimRecording implements SimReplayPage.Source {
         return JsonNull.INSTANCE;
     }
 
-    public synchronized void madeOn(RobotDescription description) {
-        madeOn = SimDescription.described(description);
+    public synchronized void madeOn(String described) {
+        madeOn = described;
     }
 
     @Override

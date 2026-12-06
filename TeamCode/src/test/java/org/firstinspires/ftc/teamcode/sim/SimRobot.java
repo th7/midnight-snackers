@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.sim;
 
+import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.acmerobotics.roadrunner.DualNum;
 import com.acmerobotics.roadrunner.MecanumKinematics;
 import com.acmerobotics.roadrunner.Pose2d;
@@ -76,7 +77,7 @@ import org.firstinspires.ftc.teamcode.simcore.Wheel;
 import org.firstinspires.ftc.teamcode.simcore.WheelPair;
 import org.firstinspires.ftc.teamcode.simcore.ZeroPower;
 
-public class SimRobot {
+public class SimRobot implements SimWorld {
     public static final Field FIELD = SimPlacement.FIELD;
 
     public static final double BATTERY_VOLTS = SimDevices.BATTERY_VOLTS;
@@ -440,6 +441,26 @@ public class SimRobot {
         return body;
     }
 
+    @Override
+    public List<TelemetryPacket> packets() {
+        return dashboard.packets;
+    }
+
+    @Override
+    public SimRecording.Tick.Builder tickAt(double seconds, String step, List<TelemetryPacket> packets) {
+        return SimRecording.Tick.at(seconds, pose(), step, powers(), packets)
+                .withBalls(pieces())
+                .scoring(scored())
+                .tilted(tilt())
+                .turning(mechanisms());
+    }
+
+    @Override
+    public String madeOn() {
+        return SimDescription.described(description);
+    }
+
+    @Override
     public void wire(com.qualcomm.robotcore.eventloop.opmode.OpMode opMode) {
         opMode.hardwareMap = devices.hardwareMap();
         if (opMode instanceof OpMode reginalds) {
@@ -455,6 +476,7 @@ public class SimRobot {
         return devices.hardware();
     }
 
+    @Override
     public long nanoTime() {
         return devices.nanoTime();
     }
@@ -463,6 +485,7 @@ public class SimRobot {
         return noise;
     }
 
+    @Override
     public double nextLoopSeconds() {
         Drawn<Seconds> loop = noise.nextLoop(draws);
         draws = loop.next();
@@ -740,6 +763,7 @@ public class SimRobot {
                 .orElseThrow(() -> new IllegalArgumentException("no hive for " + alliance));
     }
 
+    @Override
     public void step(double dtSeconds) {
         Seconds dt = Valid.value(Seconds.of(dtSeconds));
         devices.advance(dtSeconds);

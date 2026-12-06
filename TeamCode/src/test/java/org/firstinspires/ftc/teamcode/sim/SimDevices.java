@@ -143,6 +143,10 @@ public final class SimDevices {
     }
 
     public Hardware hardware() {
+        return hardwareOf(hardwareMap, dashboard, this::nanoTime);
+    }
+
+    static Hardware hardwareOf(HardwareMap hardwareMap, Dashboard dashboard, LongSupplier nanoClock) {
         Hardware found = Hardware.fromHardwareMap(hardwareMap);
         return new Hardware() {
             @Override
@@ -167,7 +171,7 @@ public final class SimDevices {
 
             @Override
             public LongSupplier nanoClock() {
-                return SimDevices.this::nanoTime;
+                return nanoClock;
             }
         };
     }

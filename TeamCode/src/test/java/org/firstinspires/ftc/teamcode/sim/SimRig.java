@@ -1,0 +1,282 @@
+package org.firstinspires.ftc.teamcode.sim;
+
+import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
+import com.acmerobotics.roadrunner.Pose2d;
+import com.qualcomm.robotcore.hardware.AnalogInput;
+import com.qualcomm.robotcore.hardware.CRServo;
+import com.qualcomm.robotcore.hardware.ColorSensor;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.DigitalChannel;
+import com.qualcomm.robotcore.hardware.HardwareDevice;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.LED;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.TouchSensor;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import org.firstinspires.ftc.teamcode.fakes.FakeDashboard;
+import org.firstinspires.ftc.teamcode.fakes.FakeDcMotorEx;
+import org.firstinspires.ftc.teamcode.fakes.FakeVoltageSensor;
+import org.firstinspires.ftc.teamcode.simcore.DeviceName;
+import org.firstinspires.ftc.teamcode.simcore.Encoder;
+import org.firstinspires.ftc.teamcode.simcore.HubPort;
+import org.firstinspires.ftc.teamcode.simcore.MotorType;
+import org.firstinspires.ftc.teamcode.simcore.Rig;
+import org.firstinspires.ftc.teamcode.simcore.RigWorld;
+import org.firstinspires.ftc.teamcode.simcore.RunMode;
+import org.firstinspires.ftc.teamcode.simcore.Seconds;
+import org.firstinspires.ftc.teamcode.simcore.Sense;
+import org.firstinspires.ftc.teamcode.simcore.ZeroPower;
+
+public final class SimRig implements SimWorld {
+    static final String BATTERY = "Control Hub";
+
+    private final Consumer<String> said;
+    private final IdlingHardwareMap hardwareMap = new IdlingHardwareMap();
+    private final Map<DeviceName, FakeDcMotorEx> motors = new LinkedHashMap<>();
+    private final Map<DeviceName, MotorType> types = new HashMap<>();
+    private final FakeVoltageSensor battery = new FakeVoltageSensor(RigWorld.BATTERY_VOLTS);
+    private final FakeDashboard dashboard = new FakeDashboard();
+    private final List<String> idledSinceTheLastTick = new ArrayList<>();
+    private final String madeOn;
+    private RigWorld world;
+    private long nanos = 0;
+
+    public SimRig(Rig rig, Consumer<String> said) {
+        this(rig, said, "a rig");
+    }
+
+    public SimRig(Rig rig, Consumer<String> said, String madeOn) {
+        this.said = said;
+        this.madeOn = madeOn;
+        this.world = RigWorld.of(rig);
+        for (Rig.Mechanism mechanism : rig.mechanisms()) {
+            if (mechanism instanceof Rig.ArmMechanism arm) {
+                FakeDcMotorEx motor =
+                        new FakeDcMotorEx(SimDevices.sdkType(arm.arm().motor().configuredAs()));
+                motors.put(arm.arm().motorName(), motor);
+                types.put(arm.arm().motorName(), arm.arm().motor().configuredAs());
+                hardwareMap.dcMotor.put(arm.arm().motorName().name(), motor);
+            }
+        }
+        hardwareMap.voltageSensor.put(BATTERY, battery);
+        readTheEncoders();
+    }
+
+    @Override
+    public void wire(com.qualcomm.robotcore.eventloop.opmode.OpMode opMode) {
+        opMode.hardwareMap = hardwareMap;
+        if (opMode instanceof org.firstinspires.ftc.framework.robot.OpMode framed) {
+            framed.useHardware(SimDevices.hardwareOf(hardwareMap, dashboard, this::nanoTime));
+        }
+    }
+
+    @Override
+    public long nanoTime() {
+        return nanos;
+    }
+
+    @Override
+    public List<TelemetryPacket> packets() {
+        return dashboard.packets;
+    }
+
+    @Override
+    public double nextLoopSeconds() {
+        return SimRunner.LOOP_SECONDS;
+    }
+
+    @Override
+    public void step(double dtSeconds) {
+        nanos += Math.round(dtSeconds * 1e9);
+        world = world.step(asked(), Valid.value(Seconds.of(dtSeconds))).fold(next -> next, rule -> {
+            throw new IllegalStateException(rule);
+        });
+        readTheEncoders();
+    }
+
+    @Override
+    public synchronized SimRecording.Tick.Builder tickAt(double seconds, String step, List<TelemetryPacket> packets) {
+        List<String> idled = List.copyOf(idledSinceTheLastTick);
+        idledSinceTheLastTick.clear();
+        return SimRecording.Tick.at(seconds, new Pose2d(0, 0, 0), step, new double[0], packets)
+                .onARig(world.readings(), idled);
+    }
+
+    @Override
+    public String madeOn() {
+        return madeOn;
+    }
+
+    private Map<DeviceName, RigWorld.Asked> asked() {
+        Map<DeviceName, RigWorld.Asked> asked = new HashMap<>();
+        for (Map.Entry<DeviceName, FakeDcMotorEx> named : motors.entrySet()) {
+            FakeDcMotorEx motor = named.getValue();
+            asked.put(
+                    named.getKey(),
+                    new RigWorld.Asked(
+                            new HubPort.Wrote(
+                                    types.get(named.getKey()),
+                                    motor.getDirection() == DcMotorSimple.Direction.REVERSE
+                                            ? Sense.REVERSE
+                                            : Sense.FORWARD,
+                                    runMode(motor.getMode()),
+                                    motor.written()),
+                            zeroPower(motor.getZeroPowerBehavior())));
+        }
+        return asked;
+    }
+
+    private void readTheEncoders() {
+        Map<DeviceName, Encoder> reports = world.reports(asked());
+        for (Map.Entry<DeviceName, FakeDcMotorEx> named : motors.entrySet()) {
+            Encoder reported = reports.get(named.getKey());
+            if (reported != null) {
+                named.getValue().currentPosition = reported.position();
+                named.getValue().measuredVelocity = reported.velocity();
+            }
+        }
+    }
+
+    private static RunMode runMode(DcMotor.RunMode mode) {
+        return switch (mode) {
+            case RUN_WITHOUT_ENCODER -> RunMode.RUN_WITHOUT_ENCODER;
+            case RUN_USING_ENCODER -> RunMode.RUN_USING_ENCODER;
+            case RUN_TO_POSITION -> RunMode.RUN_TO_POSITION;
+            case STOP_AND_RESET_ENCODER -> RunMode.STOP_AND_RESET_ENCODER;
+            default -> throw new IllegalStateException("the SDK named a run mode the simulator does not know: " + mode);
+        };
+    }
+
+    private static ZeroPower zeroPower(DcMotor.ZeroPowerBehavior behavior) {
+        if (behavior == DcMotor.ZeroPowerBehavior.BRAKE) {
+            return ZeroPower.BRAKE;
+        }
+        if (behavior == DcMotor.ZeroPowerBehavior.FLOAT) {
+            return ZeroPower.FLOAT;
+        }
+        return ZeroPower.UNKNOWN;
+    }
+
+    private synchronized void idled(Class<?> kind, String name) {
+        String device = kind.getSimpleName() + " " + name;
+        idledSinceTheLastTick.add(device);
+        said.accept("Idle device: the rig has no " + kind.getSimpleName() + " named " + name
+                + ", so it takes what is written to it and reads zero");
+    }
+
+    private final class IdlingHardwareMap extends HardwareMap {
+        IdlingHardwareMap() {
+            super(null, null);
+            dcMotor = new Idling<>(DcMotor.class);
+            servo = new Idling<>(Servo.class);
+            crservo = new Idling<>(CRServo.class);
+            analogInput = new Idling<>(AnalogInput.class);
+            digitalChannel = new Idling<>(DigitalChannel.class);
+            touchSensor = new Idling<>(TouchSensor.class);
+            colorSensor = new Idling<>(ColorSensor.class);
+            led = new Idling<>(LED.class);
+        }
+
+        @Override
+        public <T> T tryGet(Class<? extends T> kind, String name) {
+            synchronized (lock) {
+                List<HardwareDevice> named = allDevicesMap.get(name.trim());
+                if (named != null) {
+                    for (HardwareDevice device : named) {
+                        if (kind.isInstance(device)) {
+                            return kind.cast(device);
+                        }
+                    }
+                }
+                HardwareDevice idle = idle(kind, name.trim());
+                if (idle == null) {
+                    return null;
+                }
+                put(name.trim(), idle);
+                idled(kind, name.trim());
+                return kind.cast(idle);
+            }
+        }
+
+        private final class Idling<D extends HardwareDevice> extends DeviceMapping<D> {
+            private final Class<D> kind;
+
+            Idling(Class<D> kind) {
+                super(kind);
+                this.kind = kind;
+            }
+
+            @Override
+            public D get(String name) {
+                return IdlingHardwareMap.this.get(kind, name);
+            }
+        }
+    }
+
+    private static HardwareDevice idle(Class<?> kind, String name) {
+        if (kind.isAssignableFrom(FakeDcMotorEx.class)) {
+            return new FakeDcMotorEx();
+        }
+        if (!kind.isInterface() || !HardwareDevice.class.isAssignableFrom(kind)) {
+            return null;
+        }
+        String description = "idle " + kind.getSimpleName() + " " + name;
+        return (HardwareDevice) Proxy.newProxyInstance(
+                kind.getClassLoader(), new Class<?>[] {kind}, (proxy, method, args) -> {
+                    if (method.getDeclaringClass() == Object.class) {
+                        return objectMethod(proxy, method, args, description);
+                    }
+                    return nothing(method.getReturnType(), description);
+                });
+    }
+
+    private static Object objectMethod(Object proxy, Method method, Object[] args, String description) {
+        return switch (method.getName()) {
+            case "equals" -> proxy == args[0];
+            case "hashCode" -> System.identityHashCode(proxy);
+            default -> description;
+        };
+    }
+
+    private static Object nothing(Class<?> kind, String description) {
+        if (kind == boolean.class) {
+            return false;
+        }
+        if (kind == int.class) {
+            return 0;
+        }
+        if (kind == long.class) {
+            return 0L;
+        }
+        if (kind == double.class) {
+            return 0.0;
+        }
+        if (kind == float.class) {
+            return 0f;
+        }
+        if (kind == short.class) {
+            return (short) 0;
+        }
+        if (kind == byte.class) {
+            return (byte) 0;
+        }
+        if (kind == char.class) {
+            return (char) 0;
+        }
+        if (kind == String.class) {
+            return description;
+        }
+        if (kind.isEnum() && kind.getEnumConstants().length > 0) {
+            return kind.getEnumConstants()[0];
+        }
+        return null;
+    }
+}

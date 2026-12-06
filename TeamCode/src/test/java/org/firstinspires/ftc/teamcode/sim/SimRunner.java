@@ -116,7 +116,7 @@ public final class SimRunner {
     public static SimRecording record(
             SimRecording recording,
             OpMode opMode,
-            SimRobot sim,
+            SimWorld sim,
             double seconds,
             Path outputDir,
             SimDriverStation driverStation) {
@@ -126,7 +126,7 @@ public final class SimRunner {
     public static SimRecording record(
             SimRecording recording,
             OpMode opMode,
-            SimRobot sim,
+            SimWorld sim,
             double seconds,
             Path outputDir,
             SimDriverStation driverStation,
@@ -137,7 +137,7 @@ public final class SimRunner {
     public static SimRecording record(
             SimRecording recording,
             OpMode opMode,
-            SimRobot sim,
+            SimWorld sim,
             double seconds,
             Path outputDir,
             SimDriverStation driverStation,
@@ -151,14 +151,14 @@ public final class SimRunner {
     private static Ending ended(
             SimRecording recording,
             OpMode opMode,
-            SimRobot sim,
+            SimWorld sim,
             double seconds,
             Path outputDir,
             SimDriverStation driverStation,
             Pace pace,
             Meter meter) {
         Budget budget = Valid.value(Budget.of(seconds));
-        recording.madeOn(sim.description());
+        recording.madeOn(sim.madeOn());
         try {
             Ending ending = loopUntilDone(opMode, sim, budget, recording, driverStation, pace, meter);
             recording.finish(outcomeOf(ending, seconds));
@@ -199,7 +199,7 @@ public final class SimRunner {
 
     private static Ending loopUntilDone(
             OpMode opMode,
-            SimRobot sim,
+            SimWorld sim,
             Budget budget,
             SimRecording recording,
             SimDriverStation driverStation,
@@ -213,7 +213,7 @@ public final class SimRunner {
         opMode.init();
         opMode.start();
 
-        int packetsSeen = sim.dashboard.packets.size();
+        int packetsSeen = sim.packets().size();
         double lastDrawingAt = Double.NEGATIVE_INFINITY;
         long startedAtNanos = sim.nanoTime();
         long wallStartedAt = System.nanoTime();
@@ -230,19 +230,14 @@ public final class SimRunner {
             opMode.loop();
             long ticking = System.nanoTime();
 
-            List<TelemetryPacket> allPackets = sim.dashboard.packets;
+            List<TelemetryPacket> allPackets = sim.packets();
             List<TelemetryPacket> thisLoop = new ArrayList<>();
             if (allPackets.size() > packetsSeen && elapsed - lastDrawingAt >= DRAWING_PERIOD_SECONDS) {
                 thisLoop.addAll(allPackets.subList(packetsSeen, allPackets.size()));
                 lastDrawingAt = elapsed;
             }
             packetsSeen = allPackets.size();
-            SimRecording.Tick.Builder tick = SimRecording.Tick.at(
-                            elapsed, sim.pose(), auto != null ? auto.currentStep() : "", sim.powers(), thisLoop)
-                    .withBalls(sim.pieces())
-                    .scoring(sim.scored())
-                    .tilted(sim.tilt())
-                    .turning(sim.mechanisms());
+            SimRecording.Tick.Builder tick = sim.tickAt(elapsed, auto != null ? auto.currentStep() : "", thisLoop);
             if (auto == null) {
                 tick.drivenBy(applied.gamepad1, applied.gamepad2);
             }
