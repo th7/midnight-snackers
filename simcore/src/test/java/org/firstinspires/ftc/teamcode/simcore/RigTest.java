@@ -138,6 +138,72 @@ public class RigTest {
         assertEquals("Lift", MechanismKind.LIFT.label());
         assertEquals(MechanismKind.ARM, Valid.value(MechanismKind.named("arm")));
         assertEquals(MechanismKind.LIFT, Valid.value(MechanismKind.named("lift")));
-        assertEquals("a mechanism's kind is arm, lift, not 'trebuchet'", rejection(MechanismKind.named("trebuchet")));
+        assertEquals("mecanum", MechanismKind.MECANUM.asked());
+        assertEquals("Mecanum drivetrain", MechanismKind.MECANUM.label());
+        assertEquals("tank", MechanismKind.TANK.asked());
+        assertEquals("Tank drivetrain", MechanismKind.TANK.label());
+        assertEquals(
+                "a mechanism's kind is arm, lift, mecanum, tank, not 'trebuchet'",
+                rejection(MechanismKind.named("trebuchet")));
+    }
+
+    @Test
+    public void aDrivetrainAddedToARigIsTheDefaultOfItsKindNamedDrivetrain() {
+        Rig one = Valid.value(Valid.value(Rig.of(List.of())).adding(MechanismKind.MECANUM));
+
+        Rig.DrivetrainMechanism drivetrain =
+                (Rig.DrivetrainMechanism) one.mechanisms().get(0);
+        assertEquals("drivetrain", drivetrain.name().name());
+        assertEquals(RigDrivetrain.byDefault(DriveLayout.MECANUM), drivetrain.drivetrain());
+    }
+
+    @Test
+    public void aRigHoldsOneDrivetrainAtMost() {
+        Rig mecanum = Valid.value(Valid.value(Rig.of(List.of())).adding(MechanismKind.MECANUM));
+        Rig.Mechanism tank = new Rig.DrivetrainMechanism(
+                Valid.value(MechanismName.of("tank")), RigDrivetrain.byDefault(DriveLayout.TANK));
+        List<Rig.Mechanism> both = new java.util.ArrayList<>(mecanum.mechanisms());
+        both.add(tank);
+
+        assertEquals("a rig holds one drivetrain at most, not two: drivetrain and tank", rejection(Rig.of(both)));
+        assertEquals(
+                "a rig holds one drivetrain at most, not two: drivetrain and drivetrain2",
+                rejection(mecanum.adding(MechanismKind.TANK)));
+    }
+
+    @Test
+    public void aDrivetrainsMotorsAndItsImuAreAmongTheRigsDevicesAndItsDeadWheelsAreReadOnItsMotorsPorts() {
+        RigDrivetrain drivetrain = Valid.value(RigDrivetrain.of(
+                DriveLayout.TANK,
+                RevMotor.HD_HEX,
+                Map.of(),
+                RigDrivetrain.byDefault(DriveLayout.TANK).motors(),
+                Optional.of(new RigImu(Valid.value(DeviceName.of("imu")), HubMounting.reginalds())),
+                List.of(RigDeadWheel.byDefault(DeadWheelPlace.PARALLEL, Valid.value(DeviceName.of("left"))))));
+        Rig rig = Valid.value(
+                Rig.of(List.of(new Rig.DrivetrainMechanism(Valid.value(MechanismName.of("tank")), drivetrain))));
+
+        assertEquals(
+                List.of(
+                        new Rig.Device(Valid.value(DeviceName.of("left")), Rig.DeviceKind.MOTOR),
+                        new Rig.Device(Valid.value(DeviceName.of("right")), Rig.DeviceKind.MOTOR),
+                        new Rig.Device(Valid.value(DeviceName.of("imu")), Rig.DeviceKind.IMU)),
+                rig.devices());
+    }
+
+    @Test
+    public void aDrivetrainsImuSharesNoNameWithAnotherDevice() {
+        RigDrivetrain drivetrain = Valid.value(RigDrivetrain.of(
+                DriveLayout.TANK,
+                RevMotor.HD_HEX,
+                Map.of(),
+                RigDrivetrain.byDefault(DriveLayout.TANK).motors(),
+                Optional.of(new RigImu(Valid.value(DeviceName.of("left")), HubMounting.reginalds())),
+                List.of()));
+
+        assertEquals(
+                "two devices are named 'left', in tank and in tank",
+                rejection(Rig.of(
+                        List.of(new Rig.DrivetrainMechanism(Valid.value(MechanismName.of("tank")), drivetrain)))));
     }
 }

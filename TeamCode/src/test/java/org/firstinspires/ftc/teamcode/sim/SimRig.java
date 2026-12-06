@@ -30,6 +30,7 @@ import org.firstinspires.ftc.teamcode.fakes.FakeVoltageSensor;
 import org.firstinspires.ftc.teamcode.simcore.DeviceName;
 import org.firstinspires.ftc.teamcode.simcore.HubPort;
 import org.firstinspires.ftc.teamcode.simcore.LimitSwitches;
+import org.firstinspires.ftc.teamcode.simcore.MechanismName;
 import org.firstinspires.ftc.teamcode.simcore.MotorType;
 import org.firstinspires.ftc.teamcode.simcore.Rig;
 import org.firstinspires.ftc.teamcode.simcore.RigWorld;
@@ -46,6 +47,7 @@ public final class SimRig implements SimWorld {
     private final Map<DeviceName, FakeDcMotorEx> motors = new LinkedHashMap<>();
     private final Map<DeviceName, MotorType> types = new HashMap<>();
     private final Map<DeviceName, FakeTouchSensor> switches = new HashMap<>();
+    private final Map<MechanismName, FakeImu> imus = new HashMap<>();
     private final FakeVoltageSensor battery = new FakeVoltageSensor(RigWorld.BATTERY_VOLTS);
     private final FakeDashboard dashboard = new FakeDashboard();
     private final List<String> idledSinceTheLastTick = new ArrayList<>();
@@ -71,6 +73,13 @@ public final class SimRig implements SimWorld {
                 FakeTouchSensor sensor = new FakeTouchSensor();
                 switches.put(each.name(), sensor);
                 hardwareMap.touchSensor.put(each.name().name(), sensor);
+            }
+            if (mechanism instanceof Rig.DrivetrainMechanism drivetrain) {
+                drivetrain.drivetrain().imu().ifPresent(sensor -> {
+                    FakeImu imu = FakeImu.mounted(SimDevices.sdkMounting(sensor.mounting()));
+                    imus.put(drivetrain.name(), imu);
+                    hardwareMap.put(sensor.name().name(), imu);
+                });
             }
         }
         hardwareMap.voltageSensor.put(BATTERY, battery);
@@ -148,6 +157,13 @@ public final class SimRig implements SimWorld {
     }
 
     private void readTheSensors() {
+        for (RigWorld.DrivetrainReading reading : world.drivetrains()) {
+            FakeImu imu = imus.get(reading.name());
+            if (imu != null) {
+                imu.yawRadians = reading.headingRadians();
+                imu.yawRateRadiansPerSecond = reading.radiansPerSecond();
+            }
+        }
         for (RigWorld.SwitchReading reading : world.switches()) {
             FakeTouchSensor sensor = switches.get(reading.name());
             if (sensor != null) {

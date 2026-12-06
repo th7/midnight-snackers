@@ -4,15 +4,20 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.exception.TargetPositionNotSetException;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.IMU;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.TouchSensor;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import java.util.ArrayList;
 import java.util.List;
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.teamcode.simcore.HardStop;
 import org.firstinspires.ftc.teamcode.simcore.Rig;
 import org.firstinspires.ftc.teamcode.simcore.RigName;
@@ -128,6 +133,164 @@ public class SimRigTest {
             + "\"motor\":\"REV HD Hex (bare)\",\"motor_name\":\"lift\",\"direction\":\"raises\","
             + "\"lower_switch\":\"liftDown\",\"gear_ratio\":20,\"spool_diameter_m\":0.04,\"mass_kg\":1,"
             + "\"lower_stop_m\":0,\"upper_stop_m\":0.6,\"start_m\":0.3}]}";
+
+    private static final String A_MECANUM = "{\"format\":3,\"mechanisms\":[{\"kind\":\"mecanum\","
+            + "\"name\":\"drivetrain\",\"motor\":\"REV HD Hex (bare)\",\"left_front\":\"leftFront\","
+            + "\"left_front_direction\":\"drives_backward\",\"right_front\":\"rightFront\","
+            + "\"right_front_direction\":\"drives_backward\",\"left_back\":\"leftBack\","
+            + "\"left_back_direction\":\"drives_forward\",\"right_back\":\"rightBack\","
+            + "\"right_back_direction\":\"drives_forward\",\"gear_ratio\":20,\"wheel_diameter_m\":0.075,"
+            + "\"mass_kg\":15,\"track_width_m\":0.35,\"wheelbase_m\":0.3,\"traction_m_s2\":8,"
+            + "\"imu\":\"imu\",\"imu_logo\":\"RIGHT\",\"imu_usb\":\"UP\","
+            + "\"parallel_port\":\"rightBack\",\"parallel_direction\":\"counts_down\","
+            + "\"parallel_in_per_tick\":0.0005433029,\"parallel_offset_m\":-0.00635,"
+            + "\"perpendicular_port\":\"leftFront\",\"perpendicular_direction\":\"counts_down\","
+            + "\"perpendicular_in_per_tick\":0.0005433029,\"perpendicular_offset_m\":-0.0889}]}";
+
+    private static final String A_TANK = "{\"format\":3,\"mechanisms\":[{\"kind\":\"tank\","
+            + "\"name\":\"drivetrain\",\"motor\":\"REV HD Hex (bare)\",\"left\":\"left\","
+            + "\"left_direction\":\"drives_backward\",\"left_second\":\"left2\","
+            + "\"left_second_direction\":\"drives_backward\",\"right\":\"right\","
+            + "\"right_direction\":\"drives_forward\",\"right_second\":\"right2\","
+            + "\"right_second_direction\":\"drives_forward\",\"gear_ratio\":20,\"wheel_diameter_m\":0.075,"
+            + "\"mass_kg\":15,\"track_width_m\":0.35,\"wheelbase_m\":0.3,\"traction_m_s2\":8}]}";
+
+    static Rig aMecanumWithAnImuAndDeadWheels() {
+        return Valid.value(SimRigs.read(A_MECANUM));
+    }
+
+    private static RigWorld.DrivetrainReading drivetrainAt(SimRecording.Tick tick) {
+        return ((SimRecording.Where.OnARig) tick.where).readings().drivetrains().get(0);
+    }
+
+    private List<SimRecording.Tick> reginaldsTeleOpWith(String gamepad, double seconds) {
+        SimDriverStation station = new SimDriverStation();
+        station.set(1, SimDriverStation.State.fromJson(new Gson().fromJson(gamepad, JsonObject.class)));
+        SimRecording recording = new SimRecording("RedTeleOp", SimCatalog.TELEOP);
+        SimRunner.record(
+                recording,
+                SimCatalog.discover().find("RedTeleOp").get().opMode(),
+                new SimRig(
+                        new SimDriverStation.Placement.OnARig(
+                                Valid.value(RigName.of("drive-test")), aMecanumWithAnImuAndDeadWheels()),
+                        said::add),
+                seconds,
+                folder.getRoot().toPath(),
+                station,
+                SimRunner.Pace.FASTEST);
+        assertEquals(said.toString(), SimRunStream.Outcome.done(), recording.outcome());
+        return recording.ticks();
+    }
+
+    @Test
+    public void reginaldsTeleOpDrivesAMecanumRigForwardOnTheLeftStickWithItsMotorsDrawingCurrent() {
+        List<SimRecording.Tick> ticks = reginaldsTeleOpWith("{\"left_stick_y\": -1}", 1);
+
+        RigWorld.DrivetrainReading last = drivetrainAt(ticks.get(ticks.size() - 1));
+        assertTrue(last.toString(), last.x() > 0.3);
+        assertEquals(last.toString(), 0, last.y(), 0.02);
+        assertEquals(last.toString(), 0, last.headingDegrees(), 1);
+        assertTrue(last.toString(), last.motors().stream().allMatch(motor -> Math.abs(motor.power()) > 0.5));
+        RigWorld.DrivetrainReading starting = drivetrainAt(ticks.get(1));
+        assertTrue(starting.toString(), starting.motors().stream().allMatch(motor -> Math.abs(motor.amps()) > 1));
+        assertTrue(said.toString(), said.stream().noneMatch(line -> line.contains("leftFront")));
+        assertTrue(said.toString(), said.stream().noneMatch(line -> line.contains("IMU named imu")));
+    }
+
+    @Test
+    public void reginaldsTeleOpStrafesAMecanumRigSidewaysWithoutTurning() {
+        List<SimRecording.Tick> ticks = reginaldsTeleOpWith("{\"left_stick_x\": -1}", 1);
+
+        RigWorld.DrivetrainReading last = drivetrainAt(ticks.get(ticks.size() - 1));
+        assertTrue(last.toString(), last.y() > 0.3);
+        assertEquals(last.toString(), 0, last.x(), 0.02);
+        assertEquals(last.toString(), 0, last.headingDegrees(), 1);
+    }
+
+    @Test
+    public void aMecanumRigsImuReadsTheTurnItsDrivetrainMakesAndItsDeadWheelsCountOnTheirPorts() {
+        final class TurnsAndReads extends OpMode {
+            final List<Double> yaw = new ArrayList<>();
+            final List<Integer> parallel = new ArrayList<>();
+            IMU imu;
+            DcMotorEx[] wheels;
+            DcMotorEx rightBack;
+
+            @Override
+            public void init() {
+                imu = hardwareMap.get(IMU.class, "imu");
+                imu.initialize(new IMU.Parameters(new RevHubOrientationOnRobot(
+                        RevHubOrientationOnRobot.LogoFacingDirection.RIGHT,
+                        RevHubOrientationOnRobot.UsbFacingDirection.UP)));
+                wheels = new DcMotorEx[] {
+                    hardwareMap.get(DcMotorEx.class, "leftFront"),
+                    hardwareMap.get(DcMotorEx.class, "leftBack"),
+                    hardwareMap.get(DcMotorEx.class, "rightFront"),
+                    hardwareMap.get(DcMotorEx.class, "rightBack")
+                };
+                rightBack = wheels[3];
+            }
+
+            @Override
+            public void loop() {
+                wheels[0].setPower(0.5);
+                wheels[1].setPower(-0.5);
+                wheels[2].setPower(-0.5);
+                wheels[3].setPower(0.5);
+                yaw.add(imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS));
+                parallel.add(rightBack.getCurrentPosition());
+            }
+        }
+        TurnsAndReads opMode = new TurnsAndReads();
+
+        List<SimRecording.Tick> ticks = run(aMecanumWithAnImuAndDeadWheels(), opMode, 1);
+
+        RigWorld.DrivetrainReading last = drivetrainAt(ticks.get(ticks.size() - 1));
+        double read = opMode.yaw.get(opMode.yaw.size() - 1);
+        int counted = opMode.parallel.get(opMode.parallel.size() - 1);
+        assertTrue(last.toString(), last.headingDegrees() > 20);
+        assertEquals(last.headingRadians(), read, 1e-6);
+        assertEquals(
+                "the parallel wheel 0.25 in right of the centre rolls forward as the robot turns left, and counts down",
+                -0.25 * last.headingRadians() / 0.0005433029,
+                counted,
+                1);
+    }
+
+    @Test
+    public void aTankRigWithOneSideForwardAndTheOtherBackTurnsOnTheSpot() {
+        final class SpinsRight extends OpMode {
+            DcMotorEx left;
+            DcMotorEx left2;
+            DcMotorEx right;
+            DcMotorEx right2;
+
+            @Override
+            public void init() {
+                left = hardwareMap.get(DcMotorEx.class, "left");
+                left2 = hardwareMap.get(DcMotorEx.class, "left2");
+                right = hardwareMap.get(DcMotorEx.class, "right");
+                right2 = hardwareMap.get(DcMotorEx.class, "right2");
+                left.setDirection(DcMotor.Direction.REVERSE);
+                left2.setDirection(DcMotor.Direction.REVERSE);
+            }
+
+            @Override
+            public void loop() {
+                left.setPower(1);
+                left2.setPower(1);
+                right.setPower(-1);
+                right2.setPower(-1);
+            }
+        }
+
+        List<SimRecording.Tick> ticks = run(Valid.value(SimRigs.read(A_TANK)), new SpinsRight(), 1);
+
+        RigWorld.DrivetrainReading last = drivetrainAt(ticks.get(ticks.size() - 1));
+        assertTrue(last.toString(), last.degreesPerSecond() < -100);
+        assertEquals(last.toString(), 0, last.x(), 1e-9);
+        assertEquals(last.toString(), 0, last.y(), 1e-9);
+    }
 
     static Rig aLiftWithASwitchAtItsLowerStop() {
         return Valid.value(SimRigs.read(A_LIFT));

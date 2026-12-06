@@ -41,7 +41,7 @@ public class SimRigTabTest {
             + "\"motor\":\"REV HD Hex (bare)\",\"motor_name\":\"lift\",\"direction\":\"raises\","
             + "\"lower_switch\":\"liftDown\",\"gear_ratio\":20,\"spool_diameter_m\":0.04,\"mass_kg\":1,"
             + "\"lower_stop_m\":0,\"upper_stop_m\":0.6,\"start_m\":0}]}";
-    static final String NEWER = "{\"format\": 3, \"mechanisms\": []}";
+    static final String NEWER = "{\"format\": 4, \"mechanisms\": []}";
 
     @Rule
     public TemporaryFolder folder = new TemporaryFolder();

@@ -180,14 +180,14 @@ public class SimRigsTest {
 
     @Test
     public void aFileTheCoreRefusesIsListedNamingTheFileAndTheRuleAndCannotBeRunOn() {
-        store.with(RIGS.resolve("newer.json"), "{\"format\": 3, \"mechanisms\": []}".getBytes(StandardCharsets.UTF_8));
+        store.with(RIGS.resolve("newer.json"), "{\"format\": 4, \"mechanisms\": []}".getBytes(StandardCharsets.UTF_8));
         store.with(RIGS.resolve("notes.txt"), "not a rig".getBytes(StandardCharsets.UTF_8));
 
         JsonObject rig = json(rigs.listing()).getAsJsonArray("rigs").get(0).getAsJsonObject();
 
         assertEquals(List.of("newer"), named(json(rigs.listing())));
         String said = RIGS.resolve("newer.json")
-                + ": this rig is in format 3, newer than the 2 this simulator reads: pull develop";
+                + ": this rig is in format 4, newer than the 3 this simulator reads: pull develop";
         assertEquals(said, rig.get("refused").getAsString());
         assertEquals(said, ((Checked.Rejected<Rig>) rigs.rig("newer")).rule());
     }

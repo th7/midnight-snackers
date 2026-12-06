@@ -292,4 +292,87 @@ public class RigWorldTest {
     public void theBatteryHoldsTwelveVoltsSteady() {
         assertEquals(12, RigWorld.BATTERY_VOLTS, 0);
     }
+
+    private static Rig mecanumRig(RevMotor motor) {
+        RigDrivetrain drivetrain = Valid.value(RigDrivetrain.of(
+                DriveLayout.MECANUM,
+                motor,
+                new HashMap<>(),
+                RigDrivetrain.byDefault(DriveLayout.MECANUM).motors(),
+                Optional.of(new RigImu(Valid.value(DeviceName.of("imu")), HubMounting.reginalds())),
+                List.of(RigDeadWheel.byDefault(DeadWheelPlace.PARALLEL, Valid.value(DeviceName.of("rightBack"))))));
+        return Valid.value(
+                Rig.of(List.of(new Rig.DrivetrainMechanism(Valid.value(MechanismName.of("drivetrain")), drivetrain))));
+    }
+
+    private static Map<DeviceName, RigWorld.Asked> wheels(
+            MotorType type, double leftFront, double rightFront, double leftBack, double rightBack) {
+        Map<DeviceName, RigWorld.Asked> asked = new HashMap<>();
+        String[] names = {"leftFront", "rightFront", "leftBack", "rightBack"};
+        double[] powers = {leftFront, rightFront, leftBack, rightBack};
+        for (int i = 0; i < names.length; i++) {
+            asked.put(
+                    Valid.value(DeviceName.of(names[i])),
+                    new RigWorld.Asked(
+                            new HubPort.Wrote(
+                                    type,
+                                    i < 2 ? Sense.REVERSE : Sense.FORWARD,
+                                    RunMode.RUN_WITHOUT_ENCODER,
+                                    new Written.Powered(powers[i]),
+                                    new HubPort.Target(0, TargetTolerance.sdkDefault())),
+                            ZeroPower.BRAKE));
+        }
+        return asked;
+    }
+
+    @Test
+    public void aDrivetrainStartsStillAtTheOriginWithEachMotorAtNoPower() {
+        RigWorld.DrivetrainReading reading =
+                RigWorld.of(mecanumRig(RevMotor.HD_HEX)).drivetrains().get(0);
+
+        assertEquals("drivetrain", reading.name().name());
+        assertEquals(DriveLayout.MECANUM, reading.layout());
+        assertEquals(0, reading.x(), 0);
+        assertEquals(0, reading.y(), 0);
+        assertEquals(0, reading.headingDegrees(), 0);
+        assertEquals(4, reading.motors().size());
+        assertEquals(DriveSlot.LEFT_FRONT, reading.motors().get(0).slot());
+        assertEquals(0, reading.motors().get(0).power(), 0);
+    }
+
+    @Test
+    public void codeThatReversesItsLeftFrontAndRightFrontMotorsAsReginaldsDoesDrivesItsDefaultMecanumStraightAhead() {
+        for (RevMotor motor : RevMotor.values()) {
+            RigWorld driven = run(RigWorld.of(mecanumRig(motor)), wheels(motor.configuredAs(), 0.5, 0.5, 0.5, 0.5), 2);
+
+            RigWorld.DrivetrainReading reading = driven.drivetrains().get(0);
+            assertTrue(motor + " drove it forward: " + reading.x(), reading.x() > 0.01);
+            assertEquals(motor + " drove it straight", 0, reading.y(), 1e-9);
+            assertEquals(0, reading.headingDegrees(), 1e-9);
+            assertEquals(-0.5, reading.motors().get(0).power(), 0);
+            assertEquals(0.5, reading.motors().get(2).power(), 0);
+        }
+    }
+
+    @Test
+    public void aDrivetrainsMotorsReportTheirShaftsAndADeadWheelsPortReportsTheDeadWheel() {
+        Map<DeviceName, RigWorld.Asked> asked = wheels(MotorType.ULTRAPLANETARY_HD_HEX, 0.5, 0.5, 0.5, 0.5);
+        RigWorld driven = run(RigWorld.of(mecanumRig(RevMotor.HD_HEX)), asked, 1);
+        double metres = driven.drivetrains().get(0).x();
+
+        Map<DeviceName, RigWorld.Reported> reports = driven.reports(asked);
+
+        assertEquals(
+                Math.round(metres * 2376.7138),
+                reports.get(Valid.value(DeviceName.of("leftBack"))).encoder().position(),
+                1);
+        assertEquals(
+                Math.round(metres * 2376.7138),
+                reports.get(Valid.value(DeviceName.of("leftFront"))).encoder().position(),
+                1);
+        assertEquals(
+                Math.round(-metres / 0.0254 / 0.0005433029),
+                reports.get(Valid.value(DeviceName.of("rightBack"))).encoder().position(),
+                1);
+    }
 }

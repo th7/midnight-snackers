@@ -301,6 +301,9 @@ final class SimRigs {
     private static JsonArray kindsJson() {
         JsonArray kinds = new JsonArray();
         for (MechanismKind kind : MechanismKind.values()) {
+            if (kind.drivetrain()) {
+                continue;
+            }
             JsonObject one = new JsonObject();
             one.addProperty("kind", kind.asked());
             one.addProperty("label", kind.label());
@@ -341,6 +344,7 @@ final class SimRigs {
         return switch (kind) {
             case ARM -> ArmValue.values();
             case LIFT -> LiftValue.values();
+            case MECANUM, TANK -> new MechanismValue[0];
         };
     }
 

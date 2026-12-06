@@ -9,7 +9,15 @@ public enum MechanismKind {
     LIFT(
             "Lift",
             "One motor through a gear ratio winds a spool that raises a carriage against gravity, between two hard"
-                    + " stops.");
+                    + " stops."),
+    MECANUM(
+            "Mecanum drivetrain",
+            "Four motors, each through a gear ratio, turn four mecanum wheels that drive, strafe and turn it on an"
+                    + " endless floor."),
+    TANK(
+            "Tank drivetrain",
+            "One or two motors a side, through a gear ratio, turn the wheels of each side to drive and turn it on an"
+                    + " endless floor.");
 
     private final String label;
     private final String says;
@@ -34,8 +42,16 @@ public enum MechanismKind {
         return name().toLowerCase(Locale.ROOT);
     }
 
+    public String nameByDefault() {
+        return drivetrain() ? "drivetrain" : asked();
+    }
+
     public String label() {
         return label;
+    }
+
+    public boolean drivetrain() {
+        return this == MECANUM || this == TANK;
     }
 
     public String says() {

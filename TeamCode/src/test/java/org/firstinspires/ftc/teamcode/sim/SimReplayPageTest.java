@@ -100,6 +100,7 @@ public class SimReplayPageTest {
                                             HardStop.NONE,
                                             false)),
                                     List.of(),
+                                    List.of(),
                                     List.of()),
                             List.of("DcMotorEx leftFront"))
                     .tick());

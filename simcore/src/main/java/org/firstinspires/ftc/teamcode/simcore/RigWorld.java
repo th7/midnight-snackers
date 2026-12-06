@@ -36,11 +36,41 @@ public final class RigWorld {
 
     public record SwitchReading(DeviceName name, MechanismName mechanism, HardStop at, boolean pressed) {}
 
-    public record Readings(List<ArmReading> arms, List<LiftReading> lifts, List<SwitchReading> switches) {
+    public record DriveMotorReading(DeviceName name, DriveSlot slot, double power, double amps, boolean busy) {}
+
+    public record DrivetrainReading(
+            MechanismName name,
+            DriveLayout layout,
+            double x,
+            double y,
+            double headingDegrees,
+            double forward,
+            double left,
+            double degreesPerSecond,
+            List<DriveMotorReading> motors) {
+        public DrivetrainReading {
+            motors = List.copyOf(motors);
+        }
+
+        public double headingRadians() {
+            return StrictMath.toRadians(headingDegrees);
+        }
+
+        public double radiansPerSecond() {
+            return StrictMath.toRadians(degreesPerSecond);
+        }
+    }
+
+    public record Readings(
+            List<ArmReading> arms,
+            List<LiftReading> lifts,
+            List<SwitchReading> switches,
+            List<DrivetrainReading> drivetrains) {
         public Readings {
             arms = List.copyOf(arms);
             lifts = List.copyOf(lifts);
             switches = List.copyOf(switches);
+            drivetrains = List.copyOf(drivetrains);
         }
     }
 
@@ -109,18 +139,7 @@ public final class RigWorld {
         }
 
         private Asked askedOf(Map<DeviceName, Asked> asked) {
-            Asked given = asked.get(body.motor().name());
-            if (given != null) {
-                return given;
-            }
-            return new Asked(
-                    new HubPort.Wrote(
-                            body.motor().motor().configuredAs(),
-                            Sense.FORWARD,
-                            RunMode.RUN_WITHOUT_ENCODER,
-                            new Written.Powered(0),
-                            new HubPort.Target(0, TargetTolerance.sdkDefault())),
-                    ZeroPower.UNKNOWN);
+            return RigWorld.askedOf(asked, body.motor());
         }
 
         private Checked<Moving> step(Map<DeviceName, Asked> asked, Seconds dt) {
@@ -150,14 +169,97 @@ public final class RigWorld {
         }
     }
 
-    private final List<Moving> moving;
+    private record Driving(
+            Rig.DrivetrainMechanism mechanism,
+            RigDrivetrain.State state,
+            Map<DeviceName, HubPort.State> ports,
+            Map<DeviceName, Power> applied,
+            Map<DeviceName, Double> amps,
+            Map<DeviceName, Boolean> busy) {
+        private RigDrivetrain drivetrain() {
+            return mechanism.drivetrain();
+        }
 
-    private RigWorld(List<Moving> moving) {
+        private Sense operational() {
+            return HubPort.operational(drivetrain().motor().configuredAs().declared(), Sense.FORWARD);
+        }
+
+        private Count raw(DeviceName port) {
+            Count counted = drivetrain().count(state, port);
+            Sense operational = operational();
+            return new Count(operational.of(counted.ticks()), operational.of(counted.ticksPerSecond()));
+        }
+
+        private HubPort.State port(DeviceName name) {
+            return ports.getOrDefault(name, HubPort.State.fresh());
+        }
+
+        private Rig.Motor motor(DriveMotor one) {
+            return new Rig.Motor(one.name(), drivetrain().motor());
+        }
+
+        private Checked<Driving> step(Map<DeviceName, Asked> asked, Seconds dt) {
+            Map<DeviceName, MotorDrive> drives = new HashMap<>();
+            Map<DeviceName, HubPort.State> nextPorts = new HashMap<>();
+            Map<DeviceName, Power> nextApplied = new HashMap<>();
+            Checked<Boolean> driven = Checked.ok(true);
+            for (DriveMotor one : drivetrain().motors()) {
+                Asked given = askedOf(asked, motor(one));
+                driven = driven.then(ok -> HubPort.drive(
+                                given.wrote(), HubPort.PositionLoop.CLOSED, port(one.name()), raw(one.name()), dt)
+                        .fold(
+                                done -> {
+                                    Power turning = Power.clamped(
+                                            operational().of(done.power().value()));
+                                    drives.put(one.name(), MotorDrive.of(turning, given.zeroPower(), BATTERY_VOLTS));
+                                    nextPorts.put(one.name(), done.next());
+                                    nextApplied.put(one.name(), turning);
+                                    return Checked.ok(true);
+                                },
+                                rule -> Checked.rejected(mechanism.name().name() + ": " + rule)));
+            }
+            return driven.map(ok -> {
+                RigDrivetrain.Stepped stepped = drivetrain().step(state, drives, dt);
+                Driving next = new Driving(
+                        mechanism, stepped.state(), nextPorts, nextApplied, stepped.amps(), new HashMap<>());
+                Map<DeviceName, Boolean> nextBusy = new HashMap<>();
+                for (DriveMotor one : drivetrain().motors()) {
+                    nextBusy.put(
+                            one.name(),
+                            HubPort.busy(
+                                    askedOf(asked, motor(one)).wrote(), next.port(one.name()), next.raw(one.name())));
+                }
+                return new Driving(mechanism, stepped.state(), nextPorts, nextApplied, stepped.amps(), nextBusy);
+            });
+        }
+    }
+
+    private final List<Moving> moving;
+    private final List<Driving> driving;
+
+    private RigWorld(List<Moving> moving, List<Driving> driving) {
         this.moving = moving;
+        this.driving = driving;
+    }
+
+    private static Asked askedOf(Map<DeviceName, Asked> asked, Rig.Motor motor) {
+        Asked given = asked.get(motor.name());
+        if (given != null) {
+            return given;
+        }
+        return new Asked(
+                new HubPort.Wrote(
+                        motor.motor().configuredAs(),
+                        Sense.FORWARD,
+                        RunMode.RUN_WITHOUT_ENCODER,
+                        new Written.Powered(0),
+                        new HubPort.Target(0, TargetTolerance.sdkDefault())),
+                ZeroPower.UNKNOWN);
     }
 
     public static RigWorld of(Rig rig) {
         List<Moving> moving = new ArrayList<>();
+        List<Driving> driving = new ArrayList<>();
         for (Rig.Mechanism mechanism : rig.mechanisms()) {
             if (mechanism instanceof Rig.ArmMechanism arm) {
                 Arm.State start = arm.arm().start();
@@ -179,19 +281,38 @@ public final class RigWorld {
                         0,
                         lift.lift().stopAt(start),
                         false));
+            } else if (mechanism instanceof Rig.DrivetrainMechanism drivetrain) {
+                driving.add(new Driving(
+                        drivetrain,
+                        drivetrain.drivetrain().start(),
+                        new HashMap<>(),
+                        new HashMap<>(),
+                        new HashMap<>(),
+                        new HashMap<>()));
             }
         }
-        return new RigWorld(List.copyOf(moving));
+        return new RigWorld(List.copyOf(moving), List.copyOf(driving));
     }
 
     public Checked<RigWorld> step(Map<DeviceName, Asked> asked, Seconds dt) {
         int steps = Axis.substeps(dt, LONGEST_PORT_STEP_SECONDS, MOST_PORT_STEPS);
         Seconds each = dt.dividedInto(steps);
         Checked<List<Moving>> now = Checked.ok(moving);
+        Checked<List<Driving>> drives = Checked.ok(driving);
         for (int step = 0; step < steps; step++) {
             now = now.then(before -> stepped(before, asked, each));
+            drives = drives.then(before -> driven(before, asked, each));
         }
-        return now.map(RigWorld::new);
+        Checked<List<Driving>> driven = drives;
+        return now.then(moved -> driven.map(drove -> new RigWorld(moved, drove)));
+    }
+
+    private static Checked<List<Driving>> driven(List<Driving> before, Map<DeviceName, Asked> asked, Seconds dt) {
+        Checked<List<Driving>> after = Checked.ok(List.of());
+        for (Driving one : before) {
+            after = after.then(done -> one.step(asked, dt).map(next -> appended(done, next)));
+        }
+        return after;
     }
 
     private static Checked<List<Moving>> stepped(List<Moving> before, Map<DeviceName, Asked> asked, Seconds dt) {
@@ -202,8 +323,8 @@ public final class RigWorld {
         return after;
     }
 
-    private static List<Moving> appended(List<Moving> before, Moving one) {
-        List<Moving> after = new ArrayList<>(before);
+    private static <T> List<T> appended(List<T> before, T one) {
+        List<T> after = new ArrayList<>(before);
         after.add(one);
         return after;
     }
@@ -217,11 +338,47 @@ public final class RigWorld {
                     new Reported(
                             HubPort.reports(wrote, one.port(), one.raw()), HubPort.busy(wrote, one.port(), one.raw())));
         }
+        for (Driving one : driving) {
+            for (DriveMotor motor : one.drivetrain().motors()) {
+                HubPort.Wrote wrote = askedOf(asked, one.motor(motor)).wrote();
+                HubPort.State port = one.port(motor.name());
+                Count raw = one.raw(motor.name());
+                reports.put(
+                        motor.name(), new Reported(HubPort.reports(wrote, port, raw), HubPort.busy(wrote, port, raw)));
+            }
+        }
         return reports;
     }
 
     public Readings readings() {
-        return new Readings(arms(), lifts(), switches());
+        return new Readings(arms(), lifts(), switches(), drivetrains());
+    }
+
+    public List<DrivetrainReading> drivetrains() {
+        List<DrivetrainReading> readings = new ArrayList<>();
+        for (Driving one : driving) {
+            List<DriveMotorReading> motors = new ArrayList<>();
+            for (DriveMotor motor : one.drivetrain().motors()) {
+                motors.add(new DriveMotorReading(
+                        motor.name(),
+                        motor.slot(),
+                        one.applied().getOrDefault(motor.name(), Power.none()).value(),
+                        one.amps().getOrDefault(motor.name(), 0.0),
+                        one.busy().getOrDefault(motor.name(), false)));
+            }
+            RigDrivetrain.State state = one.state();
+            readings.add(new DrivetrainReading(
+                    one.mechanism().name(),
+                    one.drivetrain().layout(),
+                    state.x(),
+                    state.y(),
+                    StrictMath.toDegrees(state.heading()),
+                    state.forward(),
+                    state.left(),
+                    StrictMath.toDegrees(state.turning()),
+                    motors));
+        }
+        return readings;
     }
 
     public List<ArmReading> arms() {
