@@ -47,6 +47,13 @@
   .tile .pivot { fill: var(--panel); stroke: var(--pivot); stroke-width: 2; }
   .tile .label { fill: var(--muted); font-size: 11px; }
   .tile.at-stop .arm { stroke: var(--atstop); }
+  .tile .rail { stroke: var(--stopline); stroke-width: 3; stroke-linecap: round; }
+  .tile .string { stroke: var(--muted); stroke-width: 1.5; }
+  .tile .spool { fill: var(--panel); stroke: var(--pivot); stroke-width: 2; }
+  .tile .carriage { fill: var(--arm); }
+  .tile.at-stop .carriage { fill: var(--atstop); }
+  .tile .switch { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; }
+  .tile .switch.pressed { fill: var(--accent); stroke: var(--accent); }
   .controls { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
   button, select { font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
   button:hover, select:hover { border-color: var(--ink); }
@@ -92,16 +99,9 @@
   </section>
   <aside>
     <div>
-      <label for="arm-pick" class="sub" id="arm-pick-label" hidden>Arm</label>
-      <select id="arm-pick" hidden></select>
-      <dl id="readout">
-        <dt>Step</dt><dd id="read-step" class="mono"></dd>
-        <dt>Angle</dt><dd id="read-deg" class="mono"></dd>
-        <dt>Angular velocity</dt><dd id="read-degPerS" class="mono"></dd>
-        <dt>Power</dt><dd id="read-power" class="mono"></dd>
-        <dt>Current</dt><dd id="read-amps" class="mono"></dd>
-        <dt>At a stop</dt><dd id="read-stop"></dd>
-      </dl>
+      <label for="mechanism-pick" class="sub" id="mechanism-pick-label" hidden>Mechanism</label>
+      <select id="mechanism-pick" hidden></select>
+      <dl id="readout"></dl>
     </div>
     <div>
       <h2>Idle devices</h2>
@@ -117,23 +117,46 @@
   const rec = JSON.parse(document.getElementById('recording').textContent);
   const ticks = rec.ticks;
   const mechanisms = (rec.rig && rec.rig.file && rec.rig.file.mechanisms) || [];
-  const arms = mechanisms.filter((m) => m.kind === 'arm');
-  const PLOTS = [
-    { key: 'deg', label: 'Angle', unit: '°' },
-    { key: 'degPerS', label: 'Angular velocity', unit: '°/s' },
-    { key: 'power', label: 'Power', unit: '' },
-    { key: 'amps', label: 'Current', unit: 'A' },
+  const KINDS = {
+    arm: {
+      readings: 'arms',
+      plots: [
+        { key: 'deg', label: 'Angle', unit: '°', digits: 1 },
+        { key: 'degPerS', label: 'Angular velocity', unit: '°/s', digits: 1 }
+      ]
+    },
+    lift: {
+      readings: 'lifts',
+      plots: [
+        { key: 'm', label: 'Height', unit: 'm', digits: 3 },
+        { key: 'mPerS', label: 'Velocity', unit: 'm/s', digits: 3 }
+      ]
+    }
+  };
+  const SHARED_PLOTS = [
+    { key: 'power', label: 'Power', unit: '', digits: 2 },
+    { key: 'amps', label: 'Current', unit: 'A', digits: 2 },
     { key: 'stop', label: 'At a stop', unit: '' }
   ];
   const STOP_LEVEL = { lower: -1, none: 0, upper: 1 };
   const SVG = 'http://www.w3.org/2000/svg';
+  const counted = {};
+  const movers = mechanisms.filter((m) => KINDS[m.kind]).map((spec) => {
+    const kind = KINDS[spec.kind];
+    const at = counted[spec.kind] || 0;
+    counted[spec.kind] = at + 1;
+    const switches = [['lower', spec.lower_switch], ['upper', spec.upper_switch]]
+      .filter(([, name]) => name)
+      .map(([stop, name]) => ({ name, stop }));
+    return { spec, kind, at, switches };
+  });
 
   const el = (id) => document.getElementById(id);
   const scrub = el('scrub');
   const play = el('play');
   const follow = el('follow');
   const stop = el('stop');
-  const pick = el('arm-pick');
+  const pick = el('mechanism-pick');
   let index = 0;
   let following = true;
   let playing = null;
@@ -146,9 +169,16 @@
     return node;
   }
 
-  function armAt(i, armIndex) {
+  function readingAt(i, mover) {
     const tick = ticks[i];
-    return tick && tick.rig && tick.rig.arms ? tick.rig.arms[armIndex] : undefined;
+    const all = mover && tick && tick.rig ? tick.rig[mover.kind.readings] : undefined;
+    return all ? all[mover.at] : undefined;
+  }
+
+  function switchAt(i, name) {
+    const tick = ticks[i];
+    const all = tick && tick.rig && tick.rig.switches;
+    return all ? all.find((one) => one.name === name) : undefined;
   }
 
   function fixed(value, digits) {
@@ -160,27 +190,38 @@
     + ' · no noise, a steady 12 V and a 20 ms loop';
   document.title = rec.name + ' on rig ' + (rec.rig ? rec.rig.name : '');
 
-  if (arms.length > 1) {
+  if (movers.length > 1) {
     pick.hidden = false;
-    el('arm-pick-label').hidden = false;
-    arms.forEach((arm, i) => {
+    el('mechanism-pick-label').hidden = false;
+    movers.forEach((mover, i) => {
       const option = document.createElement('option');
       option.value = String(i);
-      option.textContent = arm.name;
+      option.textContent = mover.spec.name;
       pick.appendChild(option);
     });
-    pick.addEventListener('change', () => { chosen = parseInt(pick.value, 10); render(); });
+    pick.addEventListener('change', () => { chosen = parseInt(pick.value, 10); showChosen(); render(); });
   }
 
-  const tiles = arms.map((arm) => {
+  function switchMark(svg, x, y, name, anchor) {
+    const mark = svgOf('rect', { class: 'switch', x: x - 4, y: y - 4, width: 8, height: 8, rx: 1.5 }, svg);
+    mark.dataset.switch = name;
+    const label = svgOf('text', { class: 'label', x: anchor === 'end' ? x - 8 : x + 8, y: y + 4, 'text-anchor': anchor }, svg);
+    label.textContent = name;
+    return mark;
+  }
+
+  function armTile(mover) {
+    const arm = mover.spec;
     const figure = document.createElement('figure');
     figure.className = 'tile';
     figure.style.margin = '0';
     figure.dataset.arm = arm.name;
-    const svg = svgOf('svg', { viewBox: '-110 -110 220 150', role: 'img', 'aria-label': 'arm ' + arm.name + ' seen from the side' }, figure);
     const R = 90;
     const at = (deg, r) => [r * Math.cos(deg * Math.PI / 180), -r * Math.sin(deg * Math.PI / 180)];
     const low = arm.lower_stop_deg, high = arm.upper_stop_deg;
+    const deepest = low <= -90 && high >= -90 ? R + 8 : Math.max(at(low, R + 8)[1], at(high, R + 8)[1]);
+    const bottom = Math.max(40, deepest + 12);
+    const svg = svgOf('svg', { viewBox: `-110 -110 220 ${110 + bottom}`, role: 'img', 'aria-label': 'arm ' + arm.name + ' seen from the side' }, figure);
     const [lx, ly] = at(low, R), [hx, hy] = at(high, R);
     const large = high - low > 180 ? 1 : 0;
     svgOf('path', { class: 'travel', d: `M0 0 L${lx} ${ly} A${R} ${R} 0 ${large} 0 ${hx} ${hy} Z` }, svg);
@@ -191,23 +232,89 @@
     lowLabel.textContent = low + '°';
     const highLabel = svgOf('text', { class: 'label', x: at(high, R + 8)[0], y: at(high, R + 8)[1] + 4, 'text-anchor': 'middle' }, svg);
     highLabel.textContent = high + '°';
+    const marks = mover.switches.map((one) => {
+      const deg = one.stop === 'lower' ? low : high;
+      const [x, y] = at(deg, R * 0.55);
+      return { name: one.name, mark: switchMark(svg, x, y, one.name, x < 0 ? 'end' : 'start') };
+    });
     const line = svgOf('line', { class: 'arm', x1: 0, y1: 0, x2: R * 0.85, y2: 0 }, svg);
     const mass = svgOf('circle', { class: 'mass', r: 6, cx: R * 0.6, cy: 0 }, svg);
     svgOf('circle', { class: 'pivot', r: 5, cx: 0, cy: 0 }, svg);
     const caption = document.createElement('figcaption');
     caption.className = 'sub mono';
     figure.appendChild(caption);
-    el('rig-tile').appendChild(figure);
-    return { figure, line, mass, caption, arm, at, R };
+    const draw = (reading) => {
+      const deg = reading ? reading.deg : arm.start_deg;
+      const [ex, ey] = at(deg, R * 0.85);
+      line.setAttribute('x2', ex);
+      line.setAttribute('y2', ey);
+      const share = Math.max(0.15, Math.min(1, arm.pivot_to_mass_m / 0.4));
+      const [mx, my] = at(deg, R * 0.85 * share);
+      mass.setAttribute('cx', mx);
+      mass.setAttribute('cy', my);
+      figure.dataset.deg = String(deg);
+      return arm.name + ': ' + fixed(deg, 1) + '°';
+    };
+    return { figure, caption, marks, draw };
+  }
+
+  function liftTile(mover) {
+    const lift = mover.spec;
+    const figure = document.createElement('figure');
+    figure.className = 'tile';
+    figure.style.margin = '0';
+    figure.dataset.lift = lift.name;
+    const svg = svgOf('svg', { viewBox: '-110 -110 220 150', role: 'img', 'aria-label': 'lift ' + lift.name + ' seen from the side' }, figure);
+    const top = -92, bottom = 22;
+    const scale = (bottom - top) / Math.max(lift.upper_stop_m, 1e-9);
+    const y = (m) => bottom - m * scale;
+    const low = y(lift.lower_stop_m), high = y(lift.upper_stop_m);
+    svgOf('line', { class: 'floor', x1: -105, y1: bottom + 8, x2: 105, y2: bottom + 8 }, svg);
+    svgOf('rect', { class: 'travel', x: -30, y: high, width: 60, height: low - high }, svg);
+    svgOf('line', { class: 'rail', x1: -36, y1: bottom + 8, x2: -36, y2: top - 8 }, svg);
+    svgOf('line', { class: 'stopline', x1: -50, y1: low, x2: 36, y2: low }, svg);
+    svgOf('line', { class: 'stopline', x1: -50, y1: high, x2: 36, y2: high }, svg);
+    const lowLabel = svgOf('text', { class: 'label', x: -54, y: low + 4, 'text-anchor': 'end' }, svg);
+    lowLabel.textContent = lift.lower_stop_m + ' m';
+    const highLabel = svgOf('text', { class: 'label', x: -54, y: high + 4, 'text-anchor': 'end' }, svg);
+    highLabel.textContent = lift.upper_stop_m + ' m';
+    const marks = mover.switches.map((one) => ({
+      name: one.name,
+      mark: switchMark(svg, 40, one.stop === 'lower' ? low : high, one.name, 'start')
+    }));
+    svgOf('circle', { class: 'spool', r: 6, cx: 0, cy: top - 6 }, svg);
+    const string = svgOf('line', { class: 'string', x1: 0, y1: top - 6, x2: 0, y2: bottom }, svg);
+    const carriage = svgOf('rect', { class: 'carriage', x: -24, y: bottom - 12, width: 48, height: 12, rx: 2 }, svg);
+    const caption = document.createElement('figcaption');
+    caption.className = 'sub mono';
+    figure.appendChild(caption);
+    const draw = (reading) => {
+      const m = reading ? reading.m : lift.start_m;
+      const at = y(m);
+      carriage.setAttribute('y', at - 12);
+      string.setAttribute('y2', at - 12);
+      figure.dataset.m = String(m);
+      return lift.name + ': ' + fixed(m, 3) + ' m';
+    };
+    return { figure, caption, marks, draw };
+  }
+
+  const tiles = movers.map((mover) => {
+    const tile = mover.spec.kind === 'lift' ? liftTile(mover) : armTile(mover);
+    el('rig-tile').appendChild(tile.figure);
+    return { ...tile, mover };
   });
-  if (!arms.length) {
+  if (!movers.length) {
     const none = document.createElement('p');
     none.className = 'sub';
-    none.textContent = 'This rig has no arm to draw.';
+    none.textContent = 'This rig has no mechanism to draw.';
     el('rig-tile').appendChild(none);
   }
 
-  const plots = PLOTS.map((plot) => {
+  let plots = [];
+  let readouts = [];
+
+  function plotBox(plot) {
     const box = document.createElement('div');
     box.className = 'plot';
     box.dataset.plot = plot.key;
@@ -221,11 +328,45 @@
     box.append(heading, svg);
     el('plots').appendChild(box);
     return { ...plot, svg, range };
-  });
+  }
 
-  function valueOf(reading, key) {
+  function readoutRow(key, label) {
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const value = document.createElement('dd');
+    value.id = 'read-' + key;
+    value.className = key === 'stop' ? '' : 'mono';
+    el('readout').append(term, value);
+    return value;
+  }
+
+  function showChosen() {
+    const mover = movers[chosen];
+    el('plots').replaceChildren();
+    el('readout').replaceChildren();
+    readouts = [{ key: 'step', value: readoutRow('step', 'Step') }];
+    plots = [];
+    if (!mover) return;
+    for (const plot of mover.kind.plots.concat(SHARED_PLOTS)) {
+      readouts.push({ ...plot, value: readoutRow(plot.key, plot.key === 'stop' ? 'At a stop' : plot.label) });
+      plots.push(plotBox(plot));
+    }
+    for (const one of mover.switches) {
+      const key = 'switch-' + one.name;
+      const label = 'Switch ' + one.name + ' at the ' + one.stop + ' stop';
+      readouts.push({ key, switch: one.name, value: readoutRow(key, label) });
+      plots.push(plotBox({ key, switch: one.name, label: label + ', pressed', unit: '' }));
+    }
+  }
+
+  function valueOf(i, plot) {
+    if (plot.switch) {
+      const reading = switchAt(i, plot.switch);
+      return reading ? (reading.pressed ? 1 : 0) : null;
+    }
+    const reading = readingAt(i, movers[chosen]);
     if (!reading) return null;
-    return key === 'stop' ? STOP_LEVEL[reading.stop] : reading[key];
+    return plot.key === 'stop' ? STOP_LEVEL[reading.stop] : reading[plot.key];
   }
 
   function drawPlot(plot) {
@@ -234,12 +375,14 @@
     const width = Math.max(120, svg.clientWidth || 300);
     const height = Math.max(40, svg.clientHeight || 84);
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    const stepped = plot.key === 'stop' || Boolean(plot.switch);
     const values = [];
-    for (let i = 0; i < ticks.length; i++) values.push(valueOf(armAt(i, chosen), plot.key));
+    for (let i = 0; i < ticks.length; i++) values.push(valueOf(i, plot));
     const present = values.filter((v) => v !== null && v !== undefined);
     let low = present.length ? Math.min(...present) : 0;
     let high = present.length ? Math.max(...present) : 1;
     if (plot.key === 'stop') { low = -1; high = 1; }
+    if (plot.switch) { low = 0; high = 1; }
     if (plot.key === 'power') { low = Math.min(low, -1); high = Math.max(high, 1); }
     if (low > 0) low = 0;
     if (high < 0) high = 0;
@@ -255,7 +398,7 @@
     for (let i = 0; i < ticks.length; i++) {
       const v = values[i];
       if (v === null || v === undefined) continue;
-      if (plot.key === 'stop' && points.length) points.push(x(ticks[i].t).toFixed(1) + ',' + points[points.length - 1].split(',')[1]);
+      if (stepped && points.length) points.push(x(ticks[i].t).toFixed(1) + ',' + points[points.length - 1].split(',')[1]);
       points.push(x(ticks[i].t).toFixed(1) + ',' + y(v).toFixed(1));
     }
     if (points.length) svgOf('polyline', { class: 'trace', points: points.join(' ') }, svg);
@@ -263,7 +406,9 @@
       const cx = x(ticks[index].t);
       svgOf('line', { class: 'cursor', x1: cx, x2: cx, y1: 0, y2: height }, svg);
     }
-    plot.range.textContent = plot.key === 'stop' ? 'lower · none · upper' : fixed(low, 1) + ' to ' + fixed(high, 1);
+    plot.range.textContent = plot.key === 'stop' ? 'lower · none · upper'
+      : plot.switch ? 'open · pressed'
+      : fixed(low, plot.digits === 3 ? 2 : 1) + ' to ' + fixed(high, plot.digits === 3 ? 2 : 1);
   }
 
   function idledUpTo(i) {
@@ -279,29 +424,32 @@
     const tick = ticks[index];
     el('time').textContent = (tick ? tick.t : 0).toFixed(2) + ' s';
     scrub.value = String(index);
-    tiles.forEach((tile, armIndex) => {
-      const reading = armAt(index, armIndex);
-      const deg = reading ? reading.deg : tile.arm.start_deg;
-      const [ex, ey] = tile.at(deg, tile.R * 0.85);
-      tile.line.setAttribute('x2', ex);
-      tile.line.setAttribute('y2', ey);
-      const share = Math.max(0.15, Math.min(1, tile.arm.pivot_to_mass_m / 0.4));
-      const [mx, my] = tile.at(deg, tile.R * 0.85 * share);
-      tile.mass.setAttribute('cx', mx);
-      tile.mass.setAttribute('cy', my);
+    tiles.forEach((tile) => {
+      const reading = readingAt(index, tile.mover);
+      const said = tile.draw(reading);
       const stopped = reading && reading.stop !== 'none';
       tile.figure.classList.toggle('at-stop', Boolean(stopped));
-      tile.figure.dataset.deg = String(deg);
       tile.figure.dataset.stop = reading ? reading.stop : '';
-      tile.caption.textContent = tile.arm.name + ': ' + fixed(deg, 1) + '°' + (stopped ? ' · at its ' + reading.stop + ' stop' : '');
+      for (const { name, mark } of tile.marks) {
+        const pressed = Boolean((switchAt(index, name) || {}).pressed);
+        mark.classList.toggle('pressed', pressed);
+        mark.dataset.pressed = String(pressed);
+      }
+      tile.caption.textContent = said + (stopped ? ' · at its ' + reading.stop + ' stop' : '');
     });
-    const reading = armAt(index, chosen);
-    el('read-step').textContent = tick && tick.step ? tick.step : '—';
-    el('read-deg').textContent = reading ? fixed(reading.deg, 1) + ' °' : '—';
-    el('read-degPerS').textContent = reading ? fixed(reading.degPerS, 1) + ' °/s' : '—';
-    el('read-power').textContent = reading ? fixed(reading.power, 2) : '—';
-    el('read-amps').textContent = reading ? fixed(reading.amps, 2) + ' A' : '—';
-    el('read-stop').textContent = reading ? (reading.stop === 'none' ? 'No' : 'Its ' + reading.stop + ' stop') : '—';
+    const reading = readingAt(index, movers[chosen]);
+    for (const row of readouts) {
+      if (row.key === 'step') {
+        row.value.textContent = tick && tick.step ? tick.step : '—';
+      } else if (row.switch) {
+        const one = switchAt(index, row.switch);
+        row.value.textContent = one ? (one.pressed ? 'Pressed' : 'Open') : '—';
+      } else if (row.key === 'stop') {
+        row.value.textContent = reading ? (reading.stop === 'none' ? 'No' : 'Its ' + reading.stop + ' stop') : '—';
+      } else {
+        row.value.textContent = reading ? fixed(reading[row.key], row.digits) + (row.unit ? ' ' + row.unit : '') : '—';
+      }
+    }
     const idled = idledUpTo(ticks.length - 1);
     const list = el('idle-list');
     list.replaceChildren(...idled.map((device) => {
@@ -363,6 +511,7 @@
   window.addEventListener('resize', render);
 
   index = rec.live ? Math.max(0, ticks.length - 1) : 0;
+  showChosen();
   sayOutcome();
   render();
 

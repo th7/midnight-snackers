@@ -100,6 +100,10 @@ function serve() {
       served200(response, ANSWERED.fell);
       return;
     }
+    if (asking === 'GET /replays/lowered') {
+      served200(response, ANSWERED.lowered);
+      return;
+    }
     if (request.method === 'GET' && Object.prototype.hasOwnProperty.call(OTHER_ANSWERS, path_)) {
       json(response, OTHER_ANSWERS[path_]);
       return;
@@ -231,12 +235,63 @@ async function theReplayShowsTheArmFallToItsLowerStopWithNoPower(browser, base) 
   return threw;
 }
 
-async function theRunPageFitsAPhone(browser, base) {
-  const { page, threw } = await opened(browser, base, '/replays/raised', PHONE);
-  const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  check(wide <= 0, `on a phone the run page scrolls ${wide}px sideways`);
+const liftSays = (frame) => frame.locator('#rig-tile figure[data-lift="lift"]').evaluate((tile) => ({
+  m: Number(tile.dataset.m), stop: tile.dataset.stop
+})).catch(() => ({ m: NaN, stop: 'no lift tile' }));
+const switchSays = (frame) => frame.locator('#rig-tile [data-switch="liftDown"]').evaluate(
+  (mark) => mark.dataset.pressed).catch(() => 'no mark');
+
+async function theReplayShowsTheLiftLoweredUntilItsSwitchIsPressed(browser, base) {
+  const { page, threw } = await opened(browser, base, '/replays/lowered');
+  const ticks = ANSWERED.lowered.ticks;
+  const last = ticks.length - 1;
+  const arrived = ticks.findIndex((tick) => tick.rig.switches[0].pressed);
+  check(arrived > 0, `the lift's switch reads pressed first at tick ${arrived}`);
+  await page.evaluate(() => window.rigRun.show(0));
+  const start = await liftSays(page);
+  check(start.m === 0.3 && start.stop === 'none', `the lift begins at ${start.m} m against ${start.stop}, not 0.3 m`);
+  const startPressed = await switchSays(page);
+  check(startPressed === 'false', `at 0.3 m the tile marks liftDown pressed: ${startPressed}`);
+  await page.evaluate((i) => window.rigRun.show(i), arrived - 1);
+  const before = await liftSays(page);
+  check(before.m > 0 && before.stop === 'none', `the tick before liftDown is pressed the lift is at ${before.m} m against ${before.stop}`);
+  await page.evaluate((i) => window.rigRun.show(i), arrived);
+  const there = await liftSays(page);
+  check(there.m === 0 && there.stop === 'lower', `as liftDown is pressed the lift is at ${there.m} m against ${there.stop}`);
+  const pressed = await switchSays(page);
+  check(pressed === 'true', `at its lower stop the tile marks liftDown pressed: ${pressed}`);
+  await page.evaluate((i) => window.rigRun.show(i), last);
+  const end = await liftSays(page);
+  check(end.m === 0 && end.stop === 'lower', `the lift ends at ${end.m} m against ${end.stop}`);
+  const height = await readout(page, 'm');
+  check(height === '0.000 m', `at the end the lift's height reads ${height}`);
+  const switchRead = await readout(page, 'switch-liftDown');
+  check(switchRead === 'Pressed', `at the end liftDown reads "${switchRead}"`);
+  for (const plot of ['m', 'mPerS', 'power', 'amps', 'stop', 'switch-liftDown']) {
+    const points = await page.locator(`[data-plot="${plot}"] polyline`).evaluate(
+      (line) => line.getAttribute('points').trim().split(/\s+/).length).catch(() => 0);
+    check(points >= ticks.length, `the lift's ${plot} plot draws ${points} points of ${ticks.length} ticks`);
+  }
+  const rises = await page.locator('[data-plot="switch-liftDown"] polyline').evaluate((line) => {
+    const ys = line.getAttribute('points').trim().split(/\s+/).map((point) => Number(point.split(',')[1]));
+    return ys[0] > ys[ys.length - 1];
+  }).catch(() => false);
+  check(rises, 'the liftDown plot does not climb from open to pressed');
   await page.close();
   return threw;
+}
+
+async function theRunPageFitsAPhone(browser, base) {
+  for (const at of ['/replays/raised', '/replays/lowered']) {
+    const { page, threw } = await opened(browser, base, at, PHONE);
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    check(wide <= 0, `on a phone ${at} scrolls ${wide}px sideways`);
+    await page.close();
+    if (threw.length) {
+      return threw;
+    }
+  }
+  return [];
 }
 
 async function main() {
@@ -249,6 +304,7 @@ async function main() {
     threw.push(...await theRigTabRunsTheOpModeOnTheRigAndShowsItLive(browser, base));
     threw.push(...await theReplayShowsTheArmClimbToItsUpperStopAndItsCurrentClimbToStall(browser, base));
     threw.push(...await theReplayShowsTheArmFallToItsLowerStopWithNoPower(browser, base));
+    threw.push(...await theReplayShowsTheLiftLoweredUntilItsSwitchIsPressed(browser, base));
     threw.push(...await theRunPageFitsAPhone(browser, base));
   } catch (stuck) {
     wrong.push(String((stuck && stuck.message) || stuck));
@@ -273,7 +329,9 @@ async function main() {
   console.log('the Rig tab offers the op modes, runs Arm half up on arm-test and shows it live: Stop while it runs,'
       + ' the arm raised to its upper stop drawing its stall of 4.25 A, leftFront listed idle and every plot drawn;'
       + ' the replay shows the arm climb from its lower stop to its upper stop and its current climb to stall, plays,'
-      + ' and shows an arm let go fall from 45° to its lower stop, and the run page fits a phone.');
+      + ' and shows an arm let go fall from 45° to its lower stop; it draws a lift lowered from 0.3 m until its switch'
+      + ' liftDown, marked on the tile and plotted, reads pressed on its arrival at the lower stop; and the run page fits'
+      + ' a phone.');
 }
 
 await main();

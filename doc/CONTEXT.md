@@ -860,7 +860,10 @@ on a **rig** instead: its start line carries the rig's name and the **rig file**
 as saved when the run started, and each tick carries every arm's angle, angular
 velocity, power, current and stop, and the **idle devices** the code first asked
 for since the tick before, with no pose. A child below 15 is refused a run on a
-rig by name, with the fix, and still runs on the field. Only the bench and its child speak this protocol: the browser's page
+rig by name, with the fix, and still runs on the field. From version 16 each tick
+also carries every lift's height, velocity, power, current and stop and whether
+each **limit switch** is pressed, and a child below 16 is refused a rig holding a
+lift or a limit switch, with the fix. Only the bench and its child speak this protocol: the browser's page
 is reloaded when it changes, so it is never versioned. A tick's
 line is also the form the replay page reads, so a run the bench knows
 only by its lines is the same page the child wrote from its own
@@ -2182,7 +2185,7 @@ not a rig's.
 **Mechanism kind** — What a rig's mechanism is built from: a mecanum or tank
 drivetrain, an arm, a lift, a roller, a positional servo or a continuous servo,
 each with the sensors it may carry.
-The bench offers the **arm** alone so far.
+The bench offers the **arm** and the **lift** so far.
 
 **Arm** — A **mechanism kind**: a rigid arm on a pivot, turned through a gear
 ratio by one REV motor, the HD Hex bare or the Core Hex, modeled from REV's
@@ -2193,14 +2196,35 @@ the motor's direction left forward. Angles are from the horizontal, positive up.
 It stops dead at a stop and holds there, its current climbing to stall while it is
 driven into it, and its motor's encoder counts the motor shaft as the SDK type of
 that motor counts it. Classes: `Arm`, `ArmValue`, `HardStop`, `RaiseDirection`,
-`RevMotor`.
+`RevMotor`, `Axis`.
+
+**Lift** — A **mechanism kind**: a carriage on a vertical travel, raised against
+gravity by a string wound on a spool that one REV motor, the HD Hex bare or the
+Core Hex, turns through a gear ratio. Its values are the motor, the gear ratio,
+the spool's diameter, the carriage's mass, its lower and upper stops and its start
+height in meters, the name the motor is configured under, and which way positive
+power raises it with the motor's direction left forward. No spring helps it. It
+stops dead at a stop, its current climbing to stall while it is driven into it;
+held at no power it sinks to its lower stop, slowly with the motor braking and
+freely with it floating. Its encoder counts the spool's turns as the SDK type of
+its motor counts the shaft. Classes: `Lift`, `LiftValue`, `Axis`.
+
+**Limit switch** — A REV Touch Sensor an **arm** or a **lift** may carry at
+either stop, configured under its own name and read through the SDK's
+`TouchSensor`: `isPressed()` is true while its mechanism is at that stop and
+false everywhere else. Class: `LimitSwitches`.
 
 **Rig file** — A rig kept in the checkout as `TeamCode/rigs/<name>.json`, to
-commit with the code it tries: `{"format": 1, "mechanisms": [{"kind": "arm",
+commit with the code it tries: `{"format": 2, "mechanisms": [{"kind": "arm",
 "name", "motor", "motor_name", "direction", "gear_ratio", "mass_kg",
-"pivot_to_mass_m", "lower_stop_deg", "upper_stop_deg", "start_deg"}]}`. A file
-in a format newer than this build reads is refused, naming its format, and is
-listed as one that cannot be read; every value is checked against its range as
+"pivot_to_mass_m", "lower_stop_deg", "upper_stop_deg", "start_deg"}, {"kind":
+"lift", "name", "motor", "motor_name", "direction", "gear_ratio",
+"spool_diameter_m", "mass_kg", "lower_stop_m", "upper_stop_m", "start_m"}]}`,
+either kind with an optional `"lower_switch"` and `"upper_switch"` naming its
+**limit switches**. A rig of arms alone with no switch is written in format 1,
+which builds before the lift read, and any other in format 2. A file in a format
+newer than this build reads is refused, naming its format, and is listed as one
+that cannot be read; every value is checked against its range as
 the file is read, so a rig the core holds is always one it can run. Its name is
 its file's, so it is one a file can have. With no checkout the bench keeps its
 rigs under its output directory. Classes: `RigFile`, `RigName`, `Rig`,
@@ -2220,7 +2244,8 @@ Classes: `SimRigs`; `tools/browser/rig.mjs`, `tools/browser/rig-run.mjs`.
 
 **Run on a rig** — A **run** whose world is a **rig** rather than Reginald on
 the field: no noise, a steady 12 V battery and a twenty-millisecond loop, each
-arm's motor written and read through its hub port as on the robot. It is no
+arm's and lift's motor written and read through its hub port as on the robot,
+and each **limit switch** read as a touch sensor in the hardware map. It is no
 match, so it has no period, and goes on until the op mode ends or Stop. Classes:
 `SimRig`, `RigWorld`, `SimWorld`.
 
@@ -2230,7 +2255,10 @@ and the run goes on. Each is said once in the run's log, naming its kind and
 name, and listed on the **rig run page**.
 
 **Rig run page** — The page of a **run on a rig**, live and as written: each arm
-drawn from the side between its stops, plots over the run of its angle, angular
-velocity, power, current and whether it is at a stop, a time to scrub and play,
-and the **idle devices**. It reads the same **source** as the replay page, and a
+and each lift drawn from the side between its stops, the lift's carriage on its
+travel, with each **limit switch** marked on its tile and lit while pressed;
+plots over the run of the chosen mechanism's angle and angular velocity, or
+height and velocity, its power, current and whether it is at a stop, and of each
+of its switches pressed or open; a time to scrub and play; and the **idle
+devices**. It reads the same **source** as the replay page, and a
 run on a rig is shown on it rather than on the field. File: `rig-run.html`.

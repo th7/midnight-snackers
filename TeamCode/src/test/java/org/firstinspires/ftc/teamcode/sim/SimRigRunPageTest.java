@@ -49,6 +49,11 @@ public class SimRigRunPageTest {
                 Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.rigStartingAt(degrees));
     }
 
+    private static SimDriverStation.Placement.OnARig aLiftWithASwitchAtItsLowerStop() {
+        return new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.aLiftWithASwitchAtItsLowerStop());
+    }
+
     private SimRecording ranOnARig(String name, OpMode opMode, SimDriverStation.Placement.OnARig placed) {
         SimRecording recording = new SimRecording(name, SimCatalog.TELEOP);
         SimRunner.record(
@@ -76,6 +81,10 @@ public class SimRigRunPageTest {
                 SimBench.Waits.ofTheBench());
         SimRecording raised = ranOnARig("Arm half up", new ArmHalfUpTeleOp(), armTestStartingAt(-30));
         SimRecording fell = ranOnARig("Arm let go", new ArmLetGoTeleOp(), armTestStartingAt(45));
+        SimRecording lowered = ranOnARig(
+                "Lift down to its switch",
+                new SimRigTest.LowersTheLiftUntilItsSwitch(),
+                aLiftWithASwitchAtItsLowerStop());
         SimRecording starting = new SimRecording("Arm half up", SimCatalog.TELEOP);
         starting.madeOn(raised.madeOn());
         starting.onARig(armTestStartingAt(-30));
@@ -89,6 +98,7 @@ public class SimRigRunPageTest {
         answers.add("live", recordingIn(SimReplayPage.live(starting, "../../assets/", true)));
         answers.add("raised", recordingIn(SimReplayPage.written(raised)));
         answers.add("fell", recordingIn(SimReplayPage.written(fell)));
+        answers.add("lowered", recordingIn(SimReplayPage.written(lowered)));
         return new GsonBuilder().serializeNulls().create().toJson(answers);
     }
 
@@ -106,14 +116,27 @@ public class SimRigRunPageTest {
         assertEquals(-30, fell.get("deg").getAsDouble(), 0);
     }
 
+    @Test
+    public void theLiftLoweredUntilItsSwitchEndsAtItsLowerStopWithTheSwitchPressedInTheRunsPage() throws IOException {
+        JsonObject lowered = lastRig(new Gson()
+                .fromJson(whatTheBenchAnswersTheRun(), JsonObject.class)
+                .getAsJsonObject("lowered"));
+
+        JsonObject lift = lowered.getAsJsonArray("lifts").get(0).getAsJsonObject();
+        JsonObject liftDown = lowered.getAsJsonArray("switches").get(0).getAsJsonObject();
+        assertEquals("lower", lift.get("stop").getAsString());
+        assertEquals(0, lift.get("m").getAsDouble(), 0);
+        assertEquals("liftDown", liftDown.get("name").getAsString());
+        assertTrue(liftDown.get("pressed").getAsBoolean());
+    }
+
     private static JsonObject lastArm(JsonObject recording) {
+        return lastRig(recording).getAsJsonArray("arms").get(0).getAsJsonObject();
+    }
+
+    private static JsonObject lastRig(JsonObject recording) {
         com.google.gson.JsonArray ticks = recording.getAsJsonArray("ticks");
-        return ticks.get(ticks.size() - 1)
-                .getAsJsonObject()
-                .getAsJsonObject("rig")
-                .getAsJsonArray("arms")
-                .get(0)
-                .getAsJsonObject();
+        return ticks.get(ticks.size() - 1).getAsJsonObject().getAsJsonObject("rig");
     }
 
     @Test
