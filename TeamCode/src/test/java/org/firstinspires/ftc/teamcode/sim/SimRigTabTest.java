@@ -36,6 +36,10 @@ public class SimRigTabTest {
             + "\"mass_kg\":0.5,\"pivot_to_mass_m\":0.2,\"lower_stop_deg\":-30,\"upper_stop_deg\":90,"
             + "\"start_deg\":-30}]}";
     static final String GEARED_0 = GEARED_40.replace("\"gear_ratio\":40", "\"gear_ratio\":0");
+    static final String UNPAIRED = GEARED_40.replace("]}", "],\"conditions\":{\"freshest_v\":11.5}}");
+    static final String SENSED = GEARED_40.replace("]}", "],\"conditions\":{\"voltage_sensor\":\"battery\"}}");
+    static final String SAGGING =
+            GEARED_40.replace("]}", "],\"conditions\":{\"voltage_sensor\":\"battery\",\"resistance_ohm\":0.25}}");
     static final String EMPTIED = "{\"mechanisms\":[]}";
     static final String LIFT_SWITCHED = "{\"mechanisms\":[{\"kind\":\"lift\",\"name\":\"lift\","
             + "\"motor\":\"REV HD Hex (bare)\",\"motor_name\":\"lift\",\"direction\":\"raises\","
@@ -100,6 +104,10 @@ public class SimRigTabTest {
         answers.add("added", answer(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=arm", ""));
         answers.add("geared", answer(bench, "PUT", "/rigs/" + NAMED, GEARED_40));
         answers.add("refused", answer(bench, "PUT", "/rigs/" + NAMED, GEARED_0));
+        answers.add("unpaired", answer(bench, "PUT", "/rigs/" + NAMED, UNPAIRED));
+        answers.add("sensed", answer(bench, "PUT", "/rigs/" + NAMED, SENSED));
+        answers.add("sagging", answer(bench, "PUT", "/rigs/" + NAMED, SAGGING));
+        asked(bench, "PUT", "/rigs/" + NAMED, GEARED_40);
         answers.add("emptied", answer(bench, "PUT", "/rigs/" + NAMED, EMPTIED));
         answers.add("lifted", answer(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=lift", ""));
         answers.add("switched", answer(bench, "PUT", "/rigs/" + NAMED, LIFT_SWITCHED));
@@ -161,6 +169,24 @@ public class SimRigTabTest {
     }
 
     @Test
+    public void aRigsConditionsSavedFromTheTabAreWrittenInTheFourthFormatAndAPairTheWrongWayRoundIsRefused()
+            throws IOException {
+        SimBench bench = aBench();
+
+        asked(bench, "POST", "/rigs?name=" + NAMED, "");
+        TinyHttpServer.Response refused = asked(bench, "PUT", "/rigs/" + NAMED, UNPAIRED);
+        TinyHttpServer.Response saved = asked(bench, "PUT", "/rigs/" + NAMED, SAGGING);
+
+        String file = new String(Files.readAllBytes(rigs.resolve(NAMED + ".json")), StandardCharsets.UTF_8);
+        assertEquals(400, refused.status);
+        assertTrue(refused.body, refused.body.contains("Flattest battery may not be more than freshest battery"));
+        assertEquals(200, saved.status);
+        assertTrue(file, file.contains("\"format\": 4"));
+        assertTrue(file, file.contains("\"voltage_sensor\": \"battery\""));
+        assertTrue(file, file.contains("\"resistance_ohm\": 0.25"));
+    }
+
+    @Test
     public void whatTheRigTabsBrowserCheckIsAnsweredIsShapedAsTheBenchAnswersIt() throws IOException {
         String answered = whatTheBenchAnswersTheTab();
 
@@ -190,8 +216,18 @@ public class SimRigTabTest {
     public void theBrowserCheckSendsWhatItsAnswersWereMadeFrom() throws IOException {
         String check = new String(Files.readAllBytes(THE_CHECK), StandardCharsets.UTF_8);
 
-        for (String sent :
-                List.of(MISNAMED, NAMED, RENAMED, GEARED_40, GEARED_0, EMPTIED, LIFT_SWITCHED, SERVO_WRIST)) {
+        for (String sent : List.of(
+                MISNAMED,
+                NAMED,
+                RENAMED,
+                GEARED_40,
+                GEARED_0,
+                UNPAIRED,
+                SENSED,
+                SAGGING,
+                EMPTIED,
+                LIFT_SWITCHED,
+                SERVO_WRIST)) {
             assertTrue(THE_CHECK + " expects the tab to send " + sent, check.contains("'" + sent + "'"));
         }
     }

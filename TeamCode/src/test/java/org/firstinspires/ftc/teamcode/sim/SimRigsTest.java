@@ -296,6 +296,51 @@ public class SimRigsTest {
     }
 
     @Test
+    public void theListingSaysEachRigsConditionsAsBuiltOrAsSaved() {
+        rigs.create("as-built");
+        rigs.create("arm-test");
+        rigs.save(
+                "arm-test",
+                GEARED_40.replace("]}", "],\"conditions\":{\"resistance_ohm\":0.25,\"voltage_sensor\":\"battery\"}}"));
+
+        JsonArray listed = json(rigs.listing()).getAsJsonArray("rigs");
+
+        JsonObject saved = listed.get(0).getAsJsonObject().getAsJsonObject("conditions");
+        JsonObject asBuilt = listed.get(1).getAsJsonObject().getAsJsonObject("conditions");
+        assertEquals("battery", saved.get("voltage_sensor").getAsString());
+        assertEquals(0.25, saved.get("resistance_ohm").getAsDouble(), 0);
+        assertEquals("Control Hub", asBuilt.get("voltage_sensor").getAsString());
+        assertEquals(0.1, asBuilt.get("resistance_ohm").getAsDouble(), 0);
+        assertEquals(13.8, asBuilt.get("freshest_v").getAsDouble(), 0);
+        assertEquals(12, asBuilt.size());
+    }
+
+    @Test
+    public void theListingSaysEachConditionWithItsLabelUnitAndRange() {
+        JsonArray conditions = json(rigs.listing()).getAsJsonArray("conditions");
+
+        JsonObject flattest = conditions.get(0).getAsJsonObject();
+        assertEquals("flattest_v", flattest.get("name").getAsString());
+        assertEquals("Flattest battery", flattest.get("label").getAsString());
+        assertEquals("V", flattest.get("unit").getAsString());
+        assertEquals(1, flattest.get("least").getAsDouble(), 0);
+        assertEquals(20, flattest.get("most").getAsDouble(), 0);
+        assertEquals(12, flattest.get("byDefault").getAsDouble(), 0);
+        assertEquals(11, conditions.size());
+        assertEquals("spread", conditions.get(10).getAsJsonObject().get("name").getAsString());
+    }
+
+    @Test
+    public void theListingSaysTheConditionsAsBuilt() {
+        JsonObject asBuilt = json(rigs.listing()).getAsJsonObject("conditionsAsBuilt");
+
+        assertEquals("Control Hub", asBuilt.get("voltage_sensor").getAsString());
+        assertEquals(12, asBuilt.get("flattest_v").getAsDouble(), 0);
+        assertEquals(0.02, asBuilt.get("loop_s").getAsDouble(), 0);
+        assertEquals(12, asBuilt.size());
+    }
+
+    @Test
     public void theListingSaysEachKindsValuesWithTheirLabelsUnitsAndRanges() {
         JsonObject arm = json(rigs.listing()).getAsJsonArray("kinds").get(0).getAsJsonObject();
 

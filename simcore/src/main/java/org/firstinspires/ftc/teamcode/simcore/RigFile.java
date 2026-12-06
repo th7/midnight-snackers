@@ -57,13 +57,17 @@ public final class RigFile {
     }
 
     public static Optional<Entry> conditions(Rig rig) {
-        RigConditions conditions = rig.conditions();
-        if (conditions.asBuilt()) {
+        if (rig.conditions().asBuilt()) {
             return Optional.empty();
         }
+        return Optional.of(everyCondition(rig));
+    }
+
+    public static Entry everyCondition(Rig rig) {
+        RigConditions conditions = rig.conditions();
         Map<String, String> texts = new LinkedHashMap<>();
         texts.put(VOLTAGE_SENSOR, conditions.voltageSensor().name());
-        return Optional.of(entry(texts, RigCondition.values(), value -> conditions.value(value)));
+        return entry(texts, RigCondition.values(), value -> conditions.value(value));
     }
 
     public static Checked<Rig> read(double format, Entry conditions, List<Entry> entries) {

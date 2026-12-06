@@ -20,6 +20,7 @@ import org.firstinspires.ftc.teamcode.simcore.MechanismKind;
 import org.firstinspires.ftc.teamcode.simcore.MechanismValue;
 import org.firstinspires.ftc.teamcode.simcore.RevMotor;
 import org.firstinspires.ftc.teamcode.simcore.Rig;
+import org.firstinspires.ftc.teamcode.simcore.RigCondition;
 import org.firstinspires.ftc.teamcode.simcore.RigFile;
 import org.firstinspires.ftc.teamcode.simcore.RigName;
 
@@ -61,11 +62,14 @@ final class SimRigs {
                 one.addProperty("refused", refused.rule());
             } else {
                 one.add(MECHANISMS, mechanismsJson(Valid.value(rig)));
+                one.add(CONDITIONS, entryJson(RigFile.everyCondition(Valid.value(rig))));
             }
             rigs.add(one);
         }
         listing.add("rigs", rigs);
         listing.add("kinds", kindsJson());
+        listing.add(CONDITIONS, valuesJson(List.of(RigCondition.values())));
+        listing.add("conditionsAsBuilt", entryJson(RigFile.everyCondition(Valid.value(Rig.of(List.of())))));
         return Response.json(GSON.toJson(listing));
     }
 
@@ -326,19 +330,7 @@ final class SimRigs {
             one.addProperty("kind", kind.asked());
             one.addProperty("label", kind.label());
             one.addProperty("says", kind.says());
-            JsonArray values = new JsonArray();
-            for (MechanismValue value : kind.settings()) {
-                JsonObject described = new JsonObject();
-                described.addProperty("name", value.asked());
-                described.addProperty("label", value.label());
-                described.addProperty("unit", value.unit());
-                described.addProperty("says", value.says());
-                described.addProperty("least", value.least());
-                described.addProperty("most", value.most());
-                described.addProperty("byDefault", value.byDefault());
-                values.add(described);
-            }
-            one.add("values", values);
+            one.add("values", valuesJson(kind.settings()));
             JsonArray motors = new JsonArray();
             if (kind.turnedByAMotor()) {
                 for (RevMotor motor : RevMotor.values()) {
@@ -358,6 +350,22 @@ final class SimRigs {
             kinds.add(one);
         }
         return kinds;
+    }
+
+    private static JsonArray valuesJson(List<? extends MechanismValue> settings) {
+        JsonArray values = new JsonArray();
+        for (MechanismValue value : settings) {
+            JsonObject described = new JsonObject();
+            described.addProperty("name", value.asked());
+            described.addProperty("label", value.label());
+            described.addProperty("unit", value.unit());
+            described.addProperty("says", value.says());
+            described.addProperty("least", value.least());
+            described.addProperty("most", value.most());
+            described.addProperty("byDefault", value.byDefault());
+            values.add(described);
+        }
+        return values;
     }
 
     private static Response refused(int status, String rule) {

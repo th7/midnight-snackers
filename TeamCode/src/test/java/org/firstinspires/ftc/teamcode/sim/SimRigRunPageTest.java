@@ -28,6 +28,7 @@ import org.junit.rules.TemporaryFolder;
 public class SimRigRunPageTest {
     private static final Path BROWSER_CHECKS = Paths.get("..", "tools", "browser");
     private static final Path THE_CHECK = BROWSER_CHECKS.resolve("rig-run.mjs");
+    static final String SEEDED = "{\"seed\":7}";
     private static final Path WHAT_THE_RUN_IS_ANSWERED = BROWSER_CHECKS.resolve("rig-run-answers.json");
     private static final Pattern RECORDING =
             Pattern.compile("<script id=\"recording\" type=\"application/json\">(.*?)</script>", Pattern.DOTALL);
@@ -103,6 +104,20 @@ public class SimRigRunPageTest {
                 new Gson()
                         .fromJson(
                                 bench.routes("ada").handle(TinyHttpServer.Request.of("GET", "/catalog", "")).body,
+                                JsonElement.class));
+        String seedOfTheRun = "/seed?opmode=" + java.net.URLEncoder.encode("Arm half up", StandardCharsets.UTF_8)
+                + "&rig=" + SimRigTabTest.NAMED;
+        answers.add(
+                "seed",
+                new Gson()
+                        .fromJson(
+                                bench.routes("ada").handle(TinyHttpServer.Request.of("GET", seedOfTheRun, "")).body,
+                                JsonElement.class));
+        answers.add(
+                "seeded",
+                new Gson()
+                        .fromJson(
+                                bench.routes("ada").handle(TinyHttpServer.Request.of("PUT", seedOfTheRun, SEEDED)).body,
                                 JsonElement.class));
         answers.add("live", recordingIn(SimReplayPage.live(starting, "../../assets/", true)));
         answers.add("raised", recordingIn(SimReplayPage.written(raised)));
@@ -219,7 +234,7 @@ public class SimRigRunPageTest {
     public void theBrowserCheckRunsTheOpModeItsAnswersWereMadeWithOnTheRigTheyWereMadeOn() throws IOException {
         String check = new String(Files.readAllBytes(THE_CHECK), StandardCharsets.UTF_8);
 
-        for (String sent : List.of("Arm half up", SimRigTabTest.NAMED)) {
+        for (String sent : List.of("Arm half up", SimRigTabTest.NAMED, SEEDED)) {
             assertTrue(THE_CHECK + " expects the tab to send " + sent, check.contains("'" + sent + "'"));
         }
     }

@@ -218,6 +218,8 @@
   #rig .rig-run { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 12px 14px; border-top: 1px solid var(--line); }
   #rig .rig-run label { font-weight: 600; }
   #rig .rig-run select { max-width: 18em; }
+  #rig .rig-run .rig-seed { display: inline-flex; align-items: center; gap: 4px; font-weight: 400; color: var(--muted); }
+  #rig .rig-run .rig-seed input { font: inherit; width: 5em; min-width: 0; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
   #rig .rig-run .launch-message, #rig .rig-run .note { flex-basis: 100%; margin: 0; }
   #rig .rig-stage { height: 820px; border-top: 1px solid var(--line); }
 </style>
@@ -291,12 +293,14 @@
     <p id="rig-refused" class="robot-notices" role="alert" hidden></p>
     <div id="rig-mechanisms"></div>
     <div id="rig-add" class="rig-add" hidden></div>
+    <div id="rig-conditions" hidden></div>
     <div id="rig-run" class="rig-run" hidden>
       <label for="rig-opmode">Run on this rig</label>
       <select id="rig-opmode"></select>
+      <label class="rig-seed" title="Which rig: a seed strays each mechanism, starts the battery and varies the loop, the same way every run; blank for the exact rig">seed <input id="rig-seed" type="number" step="1" placeholder="exact" aria-describedby="rig-seed-says"></label>
       <button id="rig-run-go" type="button">Run</button>
       <p id="rig-run-message" class="launch-message" role="status"></p>
-      <p class="note">The op mode runs on the rig as saved when you press Run, with no noise, a steady 12 V and a 20 ms loop, until it ends or you press Stop. A device the code asks for that the rig lacks takes what is written to it and reads zero, and the run lists it.</p>
+      <p id="rig-seed-says" class="note">The op mode runs on the rig as saved when you press Run, until it ends or you press Stop. Its battery sags under the current its motors draw and drains as the run goes on. On a seed each motorized mechanism strays within the rig's spread, the battery starts between its flattest and freshest and the loop varies with the odd hiccup, the same way every run on that seed; a blank seed is the exact rig, its battery starting at its flattest and its loop steady. Each op mode remembers its seed on each rig. A device the code asks for that the rig lacks takes what is written to it and reads zero, and the run lists it.</p>
     </div>
     <iframe id="rig-stage" class="rig-stage" title="The run on the rig" hidden></iframe>
     <div id="rig-empty" class="stage-empty">Create a rig, or pick one, to set out its mechanisms.</div>
@@ -2250,6 +2254,8 @@
     var refusedHost = document.getElementById('rig-refused');
     var mechanismsHost = document.getElementById('rig-mechanisms');
     var addHost = document.getElementById('rig-add');
+    var conditionsHost = document.getElementById('rig-conditions');
+    var seedInput = document.getElementById('rig-seed');
     var empty = document.getElementById('rig-empty');
     var runHost = document.getElementById('rig-run');
     var opModePick = document.getElementById('rig-opmode');
@@ -2296,8 +2302,14 @@
       ]
     };
 
+    var CONDITIONS = 'conditions';
+    var VOLTAGE_SENSOR = { key: 'voltage_sensor', label: 'Voltage sensor',
+      says: 'The name the code asks the hardware map for the battery\'s VoltageSensor by. It reads the voltage the battery is at.' };
+
     var listing = null;
     var chosen = null;
+    var seedSaved = null;
+    var seedOf = null;
     var fields = [];
     var asked = false;
     var saving = false;
@@ -2399,14 +2411,24 @@
         });
         mechanisms.push(one);
       });
-      return JSON.stringify({ mechanisms: mechanisms });
+      var asBuilt = (listing && listing.conditionsAsBuilt) || {};
+      var conditions = {};
+      fields.forEach(function (field) {
+        if (field.index !== CONDITIONS) { return; }
+        var value = valueOf(field);
+        if (value !== asBuilt[field.key]) { conditions[field.key] = value; }
+      });
+      var asked = { mechanisms: mechanisms };
+      if (Object.keys(conditions).length) { asked.conditions = conditions; }
+      return JSON.stringify(asked);
     }
 
     function savedFrom(answer) {
       listing = answer;
       var rig = rigOf(chosen);
       fields.forEach(function (field) {
-        var mechanism = rig && rig.mechanisms ? rig.mechanisms[field.index] : null;
+        var mechanism = !rig ? null : field.index === CONDITIONS ? rig.conditions || null
+          : rig.mechanisms ? rig.mechanisms[field.index] : null;
         if (mechanism && Object.prototype.hasOwnProperty.call(mechanism, field.key)) {
           field.saved = mechanism[field.key];
         } else if (mechanism && field.optional) {
@@ -2573,6 +2595,22 @@
       return details;
     }
 
+    function conditionsPart(rig) {
+      var conditions = rig.conditions || {};
+      var details = el('details', 'launch-group rig-mechanism rig-conditions');
+      details.open = true;
+      details.setAttribute('data-mechanism', CONDITIONS);
+      var summary = el('summary');
+      summary.appendChild(el('span', 'rig-mechanism-name', 'Conditions'));
+      details.appendChild(summary);
+      details.appendChild(el('p', 'says group-says', 'Values of the whole rig: its battery, every motor getting the voltage it is at, the loop the op mode runs on, and how far a seed strays each motorized mechanism from what the rig says. Each pair must be the right way round.'));
+      details.appendChild(textRow(CONDITIONS, conditions, {}, VOLTAGE_SENSOR, details, null));
+      ((listing && listing.conditions) || []).forEach(function (value) {
+        details.appendChild(numberRow(CONDITIONS, conditions, value));
+      });
+      return details;
+    }
+
     function showList() {
       clear(list);
       var rigs = (listing && listing.rigs) || [];
@@ -2609,6 +2647,7 @@
       showList();
       clear(mechanismsHost);
       clear(addHost);
+      clear(conditionsHost);
       ask.hidden = true;
       remove.hidden = false;
       var rig = chosen === null ? null : rigOf(chosen);
@@ -2616,6 +2655,7 @@
       empty.hidden = !!rig;
       addHost.hidden = !rig || !!rig.refused;
       runHost.hidden = !rig || !!rig.refused;
+      conditionsHost.hidden = !rig || !!rig.refused;
       refusedHost.hidden = !rig || !rig.refused;
       if (!rig) { return; }
       title.textContent = rig.name;
@@ -2637,6 +2677,8 @@
         adding.addEventListener('click', function () { addMechanism(kind); });
         addHost.appendChild(adding);
       });
+      conditionsHost.appendChild(conditionsPart(rig));
+      loadSeed();
     }
 
     function changed(answer, said, then) {
@@ -2732,8 +2774,60 @@
         });
         runGo.disabled = opModePick.options.length === 0;
         if (opModePick.options.length === 0) { sayRun('The sources have no op mode to run.', true); }
+        loadSeed();
       }).catch(function (e) { catalogAsked = false; lost(e); });
     }
+
+    function seedShown(seed) {
+      return seed === null || seed === undefined ? '' : String(seed);
+    }
+
+    function seedAt(name, opMode) {
+      return '/sim/seed?opmode=' + encodeURIComponent(opMode) + '&rig=' + encodeURIComponent(name);
+    }
+
+    function loadSeed() {
+      var name = chosen;
+      var opMode = opModePick.value;
+      if (!name || !opMode) { seedInput.disabled = true; return; }
+      var asking = name + '\n' + opMode;
+      seedOf = asking;
+      seedInput.disabled = true;
+      exchange('GET', seedAt(name, opMode)).then(function (answer) {
+        if (answer.reloading || seedOf !== asking) { return; }
+        if (answer.rule !== undefined) { sayRun('Could not read the seed: ' + answer.rule, true); return; }
+        seedSaved = answer.listing.seed;
+        seedInput.value = seedShown(seedSaved);
+        seedInput.disabled = false;
+      }).catch(lost);
+    }
+
+    seedInput.addEventListener('change', function () {
+      var name = chosen;
+      var opMode = opModePick.value;
+      if (!name || !opMode) { return; }
+      var typed = seedInput.value.trim();
+      var seed = typed === '' ? null : Number(typed);
+      if (seed !== null && !Number.isInteger(seed)) {
+        sayRun('A seed is a whole number, or blank for the exact rig.', true);
+        seedInput.value = seedShown(seedSaved);
+        return;
+      }
+      exchange('PUT', seedAt(name, opMode), JSON.stringify({ seed: seed })).then(function (answer) {
+        if (answer.reloading) { return; }
+        if (answer.rule !== undefined) {
+          sayRun('Could not set the seed: ' + answer.rule, true);
+          seedInput.value = seedShown(seedSaved);
+          return;
+        }
+        seedSaved = answer.listing.seed;
+        seedInput.value = seedShown(seedSaved);
+        sayRun(seedSaved === null ? opMode + ' runs on the exact ' + name + '.'
+          : opMode + ' runs on ' + name + ' drawn from seed ' + seedSaved + '.', false);
+      }).catch(lost);
+    });
+
+    opModePick.addEventListener('change', loadSeed);
 
     runGo.addEventListener('click', function () {
       var name = chosen;

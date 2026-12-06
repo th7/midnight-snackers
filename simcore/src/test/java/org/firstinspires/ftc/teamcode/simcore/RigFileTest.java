@@ -357,6 +357,18 @@ public class RigFileTest {
     }
 
     @Test
+    public void everyConditionIsSetOutForARigAsBuiltToo() {
+        Rig rig = Valid.value(RigFile.read(1, List.of(anArm())));
+
+        RigFile.Entry all = RigFile.everyCondition(rig);
+
+        assertEquals("Control Hub", all.texts().get("voltage_sensor"));
+        assertEquals(13.8, all.numbers().get("freshest_v"), 0);
+        assertEquals(0.1, all.numbers().get("spread"), 0);
+        assertEquals(11, all.numbers().size());
+    }
+
+    @Test
     public void aConditionBrokenOrUnknownIsRefusedNamingIt() {
         assertEquals(
                 "conditions: Flattest battery may not be more than freshest battery, not 13.0 V against 12.5 V",

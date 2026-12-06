@@ -2292,13 +2292,17 @@ rigs under its output directory. Classes: `RigFile`, `RigName`, `Rig`,
 **Rig tab** — The dashboard's tab between the **Robot tab** and Simulate
 (`#rig`): it lists the **rig files**, creates, renames and deletes them (deleting
 only once asked), adds and removes mechanisms, and sets out each value with its
-label, unit and range. Each change saves the whole rig: a rig the core refuses
-names the rule beside the value changed and nothing is saved. Under the rig, an op
-mode from the same catalog as Simulate runs on it as saved when Run is pressed,
+label, unit and range, and under them the rig's **conditions** the same way.
+Each change saves the whole rig, the conditions carrying only those changed from
+as built: a rig the core refuses names the rule beside the value changed and
+nothing is saved. Under the rig, an op mode from the same catalog as Simulate
+runs on it as saved when Run is pressed, on the **seed** beside Run, which each op
+mode keeps per rig,
 and its **rig run page** is shown there, the run also listed on Simulate.
 Answered by `GET /sim/rigs` and changed by `POST /sim/rigs?name=`, `PUT` and
 `DELETE /sim/rigs/<name>`, `POST /sim/rigs/<name>/rename?to=` and `POST
-/sim/rigs/<name>/mechanisms?kind=`; a run is `POST /sim/run?opmode=&rig=`.
+/sim/rigs/<name>/mechanisms?kind=`; a run is `POST /sim/run?opmode=&rig=`, and
+its seed is read by `GET` and set by `PUT /sim/seed?opmode=&rig=`.
 Classes: `SimRigs`; `tools/browser/rig.mjs`, `tools/browser/rig-run.mjs`.
 
 **Rig conditions** — The values of a whole **rig** rather than one mechanism,

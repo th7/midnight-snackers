@@ -11,6 +11,8 @@ const THE_RIGS = JSON.parse(fs.readFileSync(path.join(here, 'rig-answers.json'),
 const OP_MODE = 'Arm half up';
 const RIG = 'arm-test';
 const RUN = `/sim/run?opmode=${OP_MODE}&rig=${RIG}&begin=ready`;
+const SEED = `/sim/seed?opmode=${OP_MODE}&rig=${RIG}`;
+const SEEDED = '{"seed":7}';
 const TICKS_A_POLL = 10;
 const WIDE = { width: 1280, height: 900 };
 const PHONE = { width: 390, height: 844 };
@@ -58,6 +60,23 @@ function serve() {
     asked.push(path_);
     if (request.method === 'POST') {
       sent.push(asking);
+    }
+    if (asking === `GET ${SEED}`) {
+      json(response, ANSWERED.seed);
+      return;
+    }
+    if (asking === `PUT ${SEED}`) {
+      let body = '';
+      request.on('data', (chunk) => { body += chunk; });
+      request.on('end', () => {
+        sent.push(`${asking} ${body}`);
+        if (body === SEEDED) {
+          json(response, ANSWERED.seeded);
+        } else {
+          response.writeHead(500).end('this check has no answer for ' + asking + ' ' + body);
+        }
+      });
+      return;
     }
     if (asking === 'GET /sim/rigs') {
       json(response, THE_RIGS);
@@ -154,6 +173,14 @@ async function theRigTabRunsTheOpModeOnTheRigAndShowsItLive(browser, base) {
   check(offered.join('|') === ANSWERED.catalog.map((entry) => entry.name).join('|'),
         `the op modes offered are ${offered.join(', ')}`);
   await page.locator('#rig-opmode').selectOption(OP_MODE);
+  check(await untilTrue(page, (seed) => !document.getElementById('rig-seed').disabled
+                                     && document.getElementById('rig-seed').value === seed, String(ANSWERED.seed.seed)),
+        `the seed beside Run shows "${await page.locator('#rig-seed').inputValue()}", not ${ANSWERED.seed.seed}`);
+  await page.locator('#rig-seed').fill('7');
+  await page.locator('#rig-seed').press('Tab');
+  check(await untilTrue(page, () => document.getElementById('rig-run-message').textContent.includes('seed 7')),
+        `setting the seed to 7 says "${await page.locator('#rig-run-message').textContent()}"`);
+  check(sent.includes(`PUT ${SEED} ${SEEDED}`), `setting the seed to 7 sent ${sent.join(' ')}`);
   await page.locator('#rig-run-go').click(WHILE_A_VIEW_DRAWS);
   check(await untilTrue(page, () => document.getElementById('rig-stage').getAttribute('src') === '/sim/runs/1/'),
         'pressing Run shows no run');
@@ -423,7 +450,7 @@ async function main() {
     }
     process.exit(1);
   }
-  console.log('the Rig tab offers the op modes, runs Arm half up on arm-test and shows it live: Stop while it runs,'
+  console.log('the Rig tab offers the op modes, shows Arm half up\'s seed on arm-test and sets it to 7, runs Arm half up on arm-test and shows it live: Stop while it runs,'
       + ' the arm raised to its upper stop drawing its stall of 4.25 A, leftFront listed idle and every plot drawn;'
       + ' the replay shows the arm climb from its lower stop to its upper stop and its current climb to stall, plays,'
       + ' and shows an arm let go fall from 45° to its lower stop; it draws a lift lowered from 0.3 m until its switch'

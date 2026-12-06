@@ -12,6 +12,9 @@ const NAMED = 'arm-test';
 const RENAMED = 'wrist';
 const GEARED_40 = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":40,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30}]}';
 const GEARED_0 = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":0,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30}]}';
+const UNPAIRED = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":40,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30}],"conditions":{"freshest_v":11.5}}';
+const SENSED = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":40,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30}],"conditions":{"voltage_sensor":"battery"}}';
+const SAGGING = '{"mechanisms":[{"kind":"arm","name":"arm","motor":"REV HD Hex (bare)","motor_name":"arm","direction":"raises","gear_ratio":40,"mass_kg":0.5,"pivot_to_mass_m":0.2,"lower_stop_deg":-30,"upper_stop_deg":90,"start_deg":-30}],"conditions":{"voltage_sensor":"battery","resistance_ohm":0.25}}';
 const EMPTIED = '{"mechanisms":[]}';
 const LIFT_SWITCHED = '{"mechanisms":[{"kind":"lift","name":"lift","motor":"REV HD Hex (bare)","motor_name":"lift","direction":"raises","lower_switch":"liftDown","gear_ratio":20,"spool_diameter_m":0.04,"mass_kg":1,"lower_stop_m":0,"upper_stop_m":0.6,"start_m":0}]}';
 const SERVO_WRIST = '{"mechanisms":[{"kind":"servo","name":"servo","servo_name":"wrist","direction":"counterclockwise","slew_s_per_60deg":0.168,"start_deg":0}]}';
@@ -58,6 +61,9 @@ const ROUTES = {
   [`POST /sim/rigs/${NAMED}/mechanisms?kind=arm`]: ['added', 200],
   [`PUT /sim/rigs/${NAMED} ${canonical(GEARED_40)}`]: ['geared', 200],
   [`PUT /sim/rigs/${NAMED} ${canonical(GEARED_0)}`]: ['refused', 400],
+  [`PUT /sim/rigs/${NAMED} ${canonical(UNPAIRED)}`]: ['unpaired', 400],
+  [`PUT /sim/rigs/${NAMED} ${canonical(SENSED)}`]: ['sensed', 200],
+  [`PUT /sim/rigs/${NAMED} ${canonical(SAGGING)}`]: ['sagging', 200],
   [`PUT /sim/rigs/${NAMED} ${canonical(EMPTIED)}`]: ['emptied', 200],
   [`POST /sim/rigs/${NAMED}/mechanisms?kind=lift`]: ['lifted', 200],
   [`PUT /sim/rigs/${NAMED} ${canonical(LIFT_SWITCHED)}`]: ['switched', 200],
@@ -235,6 +241,66 @@ async function anOutOfRangeValueIsRefusedBesideItAndNothingSaved(page) {
   check(lastSent() === `PUT /sim/rigs/${NAMED} ${canonical(GEARED_40)}`, `putting it back sent ${lastSent()}`);
 }
 
+const conditionField = (page, key) => page.locator(`#rig-value-conditions-${key}`);
+
+async function untilSent(body) {
+  const asking = `PUT /sim/rigs/${NAMED} ${canonical(body)}`;
+  for (let waited = 0; waited < 15_000 && lastSent() !== asking; waited += 50) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return lastSent() === asking;
+}
+
+async function savedAfter(page, key, value, body, saying) {
+  await conditionField(page, key).fill(value);
+  await conditionField(page, key).press('Tab');
+  check(await untilSent(body), `${saying} sent ${lastSent()}`);
+  check(await untilTrue(page, () => document.getElementById('rig-message').textContent.indexOf('Saved') === 0),
+        `${saying} says "${await message(page)}"`);
+}
+
+async function theRigsConditionsAreSetOutAndAPairTheWrongWayRoundIsRefusedBesideIt(page) {
+  check(await page.locator('#rig-conditions').isVisible(), 'the rig sets out no conditions');
+  const asSaved = ANSWERED.geared.rigs[0].conditions;
+  for (const value of ANSWERED.listing.conditions) {
+    const row = page.locator(`#rig [data-mechanism="conditions"][data-value="${value.name}"]`);
+    const label = await row.locator('.setting-label').textContent();
+    const unit = await row.locator('.unit').textContent();
+    const says = await row.locator('.says').textContent();
+    const shown = await conditionField(page, value.name).inputValue();
+    check(label === value.label, `the condition ${value.name} is labeled "${label}", not "${value.label}"`);
+    check(unit === value.unit, `the condition ${value.name}'s unit is "${unit}", not "${value.unit}"`);
+    check(says.startsWith(value.says) && says.includes(`From ${value.least} to ${value.most} ${value.unit}.`),
+          `the condition ${value.name} says "${says}", not its sentence and its range`);
+    check(Number(shown) === asSaved[value.name], `the condition ${value.name} shows ${shown}, not ${asSaved[value.name]}`);
+  }
+  const sensor = await conditionField(page, 'voltage_sensor').inputValue();
+  check(sensor === 'Control Hub', `the voltage sensor is configured as "${sensor}", not Control Hub`);
+
+  await conditionField(page, 'freshest_v').fill('11.5');
+  await conditionField(page, 'freshest_v').press('Tab');
+  check(await untilTrue(page, () => !document.getElementById('rig-value-conditions-freshest_v-rule').hidden),
+        'a freshest battery below the flattest shows no rule');
+  check(lastSent() === `PUT /sim/rigs/${NAMED} ${canonical(UNPAIRED)}`, `a freshest battery of 11.5 V sent ${lastSent()}`);
+  const rule = await page.locator('#rig-value-conditions-freshest_v-rule').textContent();
+  check(rule === ANSWERED.unpaired.rule, `beside the freshest battery it says "${rule}"`);
+  check(rule.includes('Flattest battery may not be more than freshest battery'), `the rule refused is "${rule}"`);
+  check(current === ANSWERED.geared, 'a refused rig was taken as saved');
+  await page.locator('#rig [data-mechanism="conditions"][data-value="freshest_v"] button.reset').click(WHILE_A_VIEW_DRAWS);
+  check(await untilTrue(page, () => document.getElementById('rig-value-conditions-freshest_v-rule').hidden),
+        'the rule stays once the freshest battery is put back');
+  check(lastSent() === `PUT /sim/rigs/${NAMED} ${canonical(GEARED_40)}`, `putting the freshest back sent ${lastSent()}`);
+
+  await savedAfter(page, 'voltage_sensor', 'battery', SENSED, 'configuring the voltage sensor as battery');
+  await savedAfter(page, 'resistance_ohm', '0.25', SAGGING, 'a battery of 0.25 ohm');
+  const sagging = await conditionField(page, 'resistance_ohm').inputValue();
+  check(Number(sagging) === 0.25, `a saved resistance shows ${sagging}`);
+  check(await page.locator('#rig [data-mechanism="conditions"] button.reset:not(.unneeded)').count() === 0,
+        'a saved condition still offers to put it back');
+  await savedAfter(page, 'resistance_ohm', '0.1', SENSED, 'putting the resistance back as built');
+  await savedAfter(page, 'voltage_sensor', 'Control Hub', GEARED_40, 'putting the voltage sensor back as built');
+}
+
 async function aRemovedArmIsGoneFromTheFile(page) {
   await page.locator('#rig-mechanisms summary .remove').click(WHILE_A_VIEW_DRAWS);
   check(await untilTrue(page, () => document.querySelectorAll('#rig-mechanisms details').length === 0),
@@ -365,6 +431,7 @@ async function main() {
     await anAddedArmSetsOutEveryValueWithItsLabelUnitAndRange(page);
     await aChangedValueSavesTheWholeRig(page);
     await anOutOfRangeValueIsRefusedBesideItAndNothingSaved(page);
+    await theRigsConditionsAreSetOutAndAPairTheWrongWayRoundIsRefusedBesideIt(page);
     await aRemovedArmIsGoneFromTheFile(page);
     await anAddedLiftTakesALimitSwitchAtItsLowerStopByName(page);
     await anAddedServoIsConfiguredByItsServoNameAndHasNoMotorOrSwitch(page);
@@ -397,7 +464,7 @@ async function main() {
   }
   console.log('the Rig tab comes after Robot, refuses a rig named as no file can be saying why, creates arm-test,'
       + ' adds an arm setting out its values with their labels, units and ranges, saves the whole rig on a change,'
-      + ' refuses a gear ratio of 0 beside it saving nothing, removes the arm, adds a lift and names a limit switch at its lower stop, offers a roller, a servo and a continuous servo and configures a servo by its name with no motor or switch, renames the rig, deletes it only once'
+      + ' refuses a gear ratio of 0 beside it saving nothing, sets out the rig\'s conditions with their labels, units and ranges, refuses a freshest battery below the flattest beside it naming the rule, saves a battery of 0.25 ohm under the voltage sensor battery, removes the arm, adds a lift and names a limit switch at its lower stop, offers a roller, a servo and a continuous servo and configures a servo by its name with no motor or switch, renames the rig, deletes it only once'
       + ' asked, lists a rig in a newer format saying why it cannot be read, and fits a phone.');
 }
 
