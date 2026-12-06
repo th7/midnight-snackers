@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chrome, sim, TYPES, WHILE_A_VIEW_DRAWS } from './bench.mjs';
+import { chrome, GAMEPAD, sim, TYPES, WHILE_A_VIEW_DRAWS } from './bench.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -31,6 +31,7 @@ function check(ok, saying) {
 }
 
 const sent = [];
+const driven = [];
 const asked = [];
 let served = 0;
 let toldReady = false;
@@ -42,7 +43,7 @@ function json(response, answer, status = 200) {
 
 function pageOf(recording) {
   const template = fs.readFileSync(path.join(sim, 'rig-run.html'), 'utf8');
-  return template.replace('__TITLE__', recording.name)
+  return template.replace('__GAMEPAD__', () => GAMEPAD).replace('__TITLE__', recording.name)
     .replace('__DATA__', JSON.stringify(recording).replace(/</g, '\\u003c'));
 }
 
@@ -137,6 +138,27 @@ function serve() {
     }
     if (asking === 'GET /replays/driven') {
       served200(response, ANSWERED.driven);
+      return;
+    }
+    if (asking === 'GET /replays/steered') {
+      served200(response, ANSWERED.steered);
+      return;
+    }
+    if (asking === 'GET /sim/runs/2/') {
+      served200(response, { ...ANSWERED.live, awaited: false });
+      return;
+    }
+    if (request.method === 'GET' && path_ === '/sim/runs/2/ticks') {
+      json(response, { outcome: null, ticks: [] });
+      return;
+    }
+    if (asking === 'POST /sim/runs/2/gamepad' || asking === 'POST /sim/runs/2/stop') {
+      let body = '';
+      request.on('data', (chunk) => { body += chunk; });
+      request.on('end', () => {
+        driven.push(body ? `${asking} ${body}` : asking);
+        json(response, {});
+      });
       return;
     }
     if (asking === 'GET /replays/to-position') {
@@ -491,6 +513,66 @@ async function theReplayShowsAMecanumDriveForwardStrafeLeftAndTurnLeftLeavingATr
   return threw;
 }
 
+const controllerSays = (frame) => frame.locator('#controller').evaluate((pad) => ({
+  readonly: pad.classList.contains('readonly'),
+  left: pad.querySelector('.stick[data-stick="left"] .knob').getAttribute('transform'),
+  cross: pad.querySelector('.btn[data-button="cross"]').classList.contains('on')
+})).catch(() => ({ readonly: null, left: 'no controller', cross: null }));
+
+async function theReplayOfReginaldsTeleOpOnAMecanumShowsTheStickHeldLeftAsItStrafesLeft(browser, base) {
+  const { page, threw } = await opened(browser, base, '/replays/steered');
+  const last = ANSWERED.steered.ticks.length - 1;
+  await page.evaluate((i) => window.rigRun.show(i), last);
+  check(await page.locator('#controller-panel').isVisible(), "a TeleOp's replay on a rig shows no controller");
+  const pad = await controllerSays(page);
+  check(pad.readonly === true && pad.left === 'translate(-14.0 0.0)',
+        `the replay's controller is ${pad.readonly ? 'read only' : 'live'} with its left stick at ${pad.left}, not read only and held left`);
+  const strafed = await drivetrainSays(page);
+  check(strafed.y > 3 && Math.abs(strafed.x) < 0.02, `held left three seconds the mecanum is at (${strafed.x}, ${strafed.y}), not over 3 m left`);
+  const idled = await page.locator('#idle-list li').allTextContents();
+  check(idled.includes('DcMotorEx intake'), `the devices Reginald's TeleOp asks for and the rig lacks are listed as ${JSON.stringify(idled)}`);
+  await page.close();
+  return threw;
+}
+
+async function aLiveTeleOpOnARigIsDrivenFromItsControllerAndStoppedWithEscape(browser, base) {
+  const { page, threw } = await opened(browser, base, '/sim/runs/2/');
+  check(await page.locator('#controller-panel').isVisible(), 'a live TeleOp on a rig shows no controller');
+  const idle = await controllerSays(page);
+  check(idle.readonly === false, 'a live TeleOp on a rig shows its controller read only');
+  const heard = async (count) => {
+    for (let waited = 0; waited < 50 && driven.length < count; waited++) {
+      await page.waitForTimeout(100);
+    }
+  };
+  await page.locator('h1').click();
+  await page.keyboard.down('KeyK');
+  check(await untilTrue(page, () => document.querySelector('.btn[data-button="cross"]').classList.contains('on')),
+        'holding K does not light cross');
+  await heard(1);
+  await page.keyboard.up('KeyK');
+  await heard(2);
+  await page.locator('#controller').scrollIntoViewIfNeeded();
+  const box = await page.locator('.btn[data-button="triangle"]').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await heard(3);
+  await page.mouse.up();
+  await heard(4);
+  await page.keyboard.press('Escape');
+  await heard(5);
+  const said = [
+    'POST /sim/runs/2/gamepad {"gamepad":1,"state":{"cross":true}}',
+    'POST /sim/runs/2/gamepad {"gamepad":1,"state":{}}',
+    'POST /sim/runs/2/gamepad {"gamepad":1,"state":{"triangle":true}}',
+    'POST /sim/runs/2/gamepad {"gamepad":1,"state":{}}',
+    'POST /sim/runs/2/stop'
+  ];
+  check(driven.join('\n') === said.join('\n'), `driving the live run sent\n  ${driven.join('\n  ')}\nnot\n  ${said.join('\n  ')}`);
+  await page.close();
+  return threw;
+}
+
 async function theReplayShowsTheBatteryAndTheLoopOfTheExactRigSteady(browser, base) {
   const { page, threw } = await opened(browser, base, '/replays/raised');
   const where = await page.locator('#where').textContent();
@@ -538,7 +620,7 @@ async function theReplayOnSeedSevenShowsTheBatteryDipAndRecoverAsTheRollerComesU
 }
 
 async function theRunPageFitsAPhone(browser, base) {
-  for (const at of ['/replays/raised', '/replays/lowered', '/replays/spun', '/replays/fitted', '/replays/drawn', '/replays/driven']) {
+  for (const at of ['/replays/raised', '/replays/lowered', '/replays/spun', '/replays/fitted', '/replays/drawn', '/replays/driven', '/replays/steered', '/sim/runs/2/']) {
     const { page, threw } = await opened(browser, base, at, PHONE);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     check(wide <= 0, `on a phone ${at} scrolls ${wide}px sideways`);
@@ -565,6 +647,8 @@ async function main() {
     threw.push(...await theReplayShowsTheRollerSpinUpTheWristSlewLevelAndTheSpinnerTurn(browser, base));
     threw.push(...await theTileSaysWhichModelEachMotorizedMechanismRunsOnAndThePlotsAreTheSameEitherWay(browser, base));
     threw.push(...await theReplayShowsAMecanumDriveForwardStrafeLeftAndTurnLeftLeavingATrail(browser, base));
+    threw.push(...await theReplayOfReginaldsTeleOpOnAMecanumShowsTheStickHeldLeftAsItStrafesLeft(browser, base));
+    threw.push(...await aLiveTeleOpOnARigIsDrivenFromItsControllerAndStoppedWithEscape(browser, base));
     threw.push(...await theReplayShowsTheBatteryAndTheLoopOfTheExactRigSteady(browser, base));
     threw.push(...await theReplayOnSeedSevenShowsTheBatteryDipAndRecoverAsTheRollerComesUpToSpeedOnAVaryingLoop(browser, base));
     threw.push(...await theRunPageFitsAPhone(browser, base));
@@ -598,6 +682,7 @@ async function main() {
       + ' it plots the battery and the loop steady at 12.00 V and 20 ms on the exact rig, and on seed 7 the battery'
       + ' dipping as the roller spins up and recovering as it comes up to speed on a loop that varies with a hiccup;'
       + ' it draws a mecanum from above driving forward, strafing left and turning left, leaving a trail, with its pose, velocity and each motor\'s power and current plotted and lift listed idle;'
+      + ' it shows Reginald\'s TeleOp strafing a mecanum left with the left stick held left on its read-only controller, and drives a live TeleOp on a rig from its controller, by key and by click, and stops it with Esc;'
       + ' and the run page fits a phone.');
 }
 

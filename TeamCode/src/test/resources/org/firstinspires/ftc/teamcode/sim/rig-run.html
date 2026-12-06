@@ -37,6 +37,7 @@
   .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
   section, aside { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; min-width: 0; }
   aside { display: grid; gap: 14px; align-content: start; }
+  .column { display: grid; gap: 20px; align-content: start; min-width: 0; }
   #rig-tile { display: grid; gap: 12px; }
   .tile svg { width: 100%; height: auto; display: block; }
   .tile .travel { fill: var(--travel); stroke: none; }
@@ -69,6 +70,7 @@
   button:disabled { opacity: 0.45; cursor: default; }
   button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   #stop { color: var(--stop); border-color: var(--stop); font-weight: 600; }
+  #stop kbd { font: 12px ui-monospace, Menlo, monospace; margin-left: 6px; border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; opacity: 0.8; }
   input[type=range] { flex: 1; min-width: 140px; accent-color: var(--accent); }
   .time { min-width: 7ch; text-align: right; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
@@ -94,18 +96,21 @@
     <p class="sub" id="where"></p>
     <p class="sub" id="outcome" role="status" aria-live="polite"></p>
   </header>
+  <div class="column">
   <section aria-labelledby="tile-heading">
     <h2 id="tile-heading">The rig</h2>
     <div id="rig-tile"></div>
     <div class="controls">
       <button type="button" id="play">Play</button>
       <button type="button" id="follow" hidden>Follow</button>
-      <button type="button" id="stop" hidden>Stop</button>
+      <button type="button" id="stop" hidden>Stop<kbd>Esc</kbd></button>
       <label for="scrub" class="sub">Time</label>
       <input type="range" id="scrub" min="0" max="0" value="0" step="1">
       <span class="time mono" id="time">0.00 s</span>
     </div>
   </section>
+__GAMEPAD__
+  </div>
   <aside>
     <div>
       <label for="mechanism-pick" class="sub" id="mechanism-pick-label" hidden>Mechanism</label>
@@ -636,6 +641,7 @@
   }
 
   function render() {
+    pad.show();
     const tick = ticks[index];
     el('time').textContent = (tick ? tick.t : 0).toFixed(2) + ' s';
     scrub.value = String(index);
@@ -726,12 +732,22 @@
       if (i >= ticks.length - 1) { clearInterval(playing); playing = null; play.textContent = 'Play'; }
     }, 20);
   });
-  stop.addEventListener('click', () => {
+  const teleop = rec.kind === 'teleop';
+  const driving = () => teleop && rec.live && !rec.outcome && !rec.disconnected;
+  function requestStop() {
+    if (stop.hidden) return;
     stop.disabled = true;
     fetch('stop', { method: 'POST' })
       .then(async (r) => { if (!r.ok) { el('outcome').textContent = 'Could not stop: ' + (await r.text()); stop.disabled = false; } })
       .catch(() => { el('outcome').textContent = 'Could not reach the bench to stop the run.'; stop.disabled = false; });
+  }
+  stop.addEventListener('click', requestStop);
+  const pad = window.gamepadController({
+    driving,
+    recorded: (gamepad) => ticks.length ? (ticks[index].gamepads || {})[String(gamepad)] || {} : {},
+    stop: requestStop
   });
+  pad.panel.hidden = !teleop;
   window.addEventListener('resize', render);
 
   index = rec.live ? Math.max(0, ticks.length - 1) : 0;

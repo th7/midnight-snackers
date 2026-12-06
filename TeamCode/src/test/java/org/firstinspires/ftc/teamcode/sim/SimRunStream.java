@@ -437,16 +437,7 @@ public final class SimRunStream {
         t.addProperty("step", tick.step);
         t.add("powers", GSON.toJsonTree(tick.wheelPowers));
         t.add("packets", packetsJson(tick.packets));
-        JsonObject gamepads = new JsonObject();
-        if (tick.gamepad1 != null && !tick.gamepad1.neutral()) {
-            gamepads.add("1", tick.gamepad1.toJson());
-        }
-        if (tick.gamepad2 != null && !tick.gamepad2.neutral()) {
-            gamepads.add("2", tick.gamepad2.toJson());
-        }
-        if (gamepads.size() > 0) {
-            t.add("gamepads", gamepads);
-        }
+        addGamepads(t, tick);
         if (tick.pieces != null && tick.pieces.length > 0) {
             t.add("pieces", GSON.toJsonTree(tick.pieces));
         }
@@ -498,11 +489,25 @@ public final class SimRunStream {
         return t;
     }
 
+    private static void addGamepads(JsonObject t, SimRecording.Tick tick) {
+        JsonObject gamepads = new JsonObject();
+        if (tick.gamepad1 != null && !tick.gamepad1.neutral()) {
+            gamepads.add("1", tick.gamepad1.toJson());
+        }
+        if (tick.gamepad2 != null && !tick.gamepad2.neutral()) {
+            gamepads.add("2", tick.gamepad2.toJson());
+        }
+        if (gamepads.size() > 0) {
+            t.add("gamepads", gamepads);
+        }
+    }
+
     private static JsonObject rigTickJson(SimRecording.Tick tick, SimRecording.Where.OnARig onARig) {
         JsonObject t = new JsonObject();
         t.add("t", GSON.toJsonTree(tick.seconds));
         t.addProperty("step", tick.step);
         t.add("packets", packetsJson(tick.packets));
+        addGamepads(t, tick);
         JsonObject rig = new JsonObject();
         JsonArray arms = new JsonArray();
         for (RigWorld.ArmReading reading : onARig.readings().arms()) {

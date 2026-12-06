@@ -8,6 +8,7 @@ import static org.junit.Assert.fail;
 
 import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.acmerobotics.roadrunner.Pose2d;
+import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
@@ -515,6 +516,28 @@ public class SimRunStreamTest {
                         + "\"forward\":0.25,\"left\":0.0,\"degPerS\":-12.5,\"motors\":[{\"name\":\"left\","
                         + "\"slot\":\"left\",\"power\":0.75,\"amps\":2.5,\"busy\":false}]}]",
                 heard.ticks.get(0).getAsJsonObject("rig").get("drivetrains").toString());
+    }
+
+    @Test
+    public void aTickOnARigCarriesWhatTheDriverHoldsOnEachGamepadThatIsNotAtRest() {
+        Heard heard = new Heard();
+        SimRecording.Tick onARig = SimRecording.Tick.at(0.5, new Pose2d(0, 0, 0), "", new double[0], List.of())
+                .drivenBy(
+                        SimDriverStation.State.fromJson(
+                                new Gson().fromJson("{\"left_stick_y\":-0.5,\"cross\":true}", JsonObject.class)),
+                        SimDriverStation.State.fromJson(new JsonObject()))
+                .onARig(
+                        new RigWorld.Readings(
+                                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), 12, 0.02),
+                        List.of())
+                .tick();
+
+        SimRunStream.accept(SimRunStream.tick(onARig), heard);
+
+        JsonObject gamepads = heard.ticks.get(0).getAsJsonObject("gamepads");
+        assertEquals(-0.5, gamepads.getAsJsonObject("1").get("left_stick_y").getAsDouble(), 0);
+        assertTrue(gamepads.getAsJsonObject("1").get("cross").getAsBoolean());
+        assertFalse("a gamepad at rest is left out", gamepads.has("2"));
     }
 
     @Test

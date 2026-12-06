@@ -946,12 +946,13 @@ and by the child (the run's outcome) should it ever get there. Class:
 `SimDriverStation.State`.
 
 **Controller** — The PlayStation-style gamepad drawn under the live view
-of a TeleOp run. Every input is a button to click or a stick to drag, and
+of a TeleOp run, on the field or on a rig, the same on both pages. Every input is a button to click or a stick to drag, and
 every one is labelled with its keyboard key; a key held is a button held,
 a stick's four keys are its directions. The page shows and sends one
 gamepad at a time, **gamepad 1** or **gamepad 2**, picked with `1` and `2`;
 Stop is `Esc`. After the run the controller replays what the driver
 pressed, tick by tick, and the keys go back to play/pause and stepping.
+File: `gamepad.html`, which each page carries inside it.
 
 **Tick** — One entry in a run's recording, one per op mode loop: the true
 pose, the plan's current step (empty for a TeleOp), the drive powers — one per
@@ -2437,5 +2438,6 @@ and each of its motors' power and current; the battery's voltage and the loop's 
 over the run, whichever mechanism is chosen; the tile of each motorized mechanism
 saying whether it runs on physical or fitted values, its plots the same either way;
 whether the run is on the exact rig or
-which **seed** it was drawn from; a time to scrub and play; and the **idle devices**. It reads the same **source** as the replay page, and a
+which **seed** it was drawn from; a time to scrub and play; a TeleOp's
+**controller** under the tile; and the **idle devices**. It reads the same **source** as the replay page, and a
 run on a rig is shown on it rather than on the field. File: `rig-run.html`.

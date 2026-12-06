@@ -270,7 +270,8 @@ public class SimReplayPageTest {
                         "__FIELD__",
                         "__DATA__",
                         "__ASSETS__",
-                        "__IMPORTMAP__"),
+                        "__IMPORTMAP__",
+                        "__GAMEPAD__"),
                 holes);
 
         String harness =
@@ -365,6 +366,18 @@ public class SimReplayPageTest {
                 "only the ticks with input carry a gamepads key",
                 1,
                 html.split("\"gamepads\"", -1).length - 1 - templateMentions("\"gamepads\""));
+    }
+
+    @Test
+    public void aLiveRunOnARigOffersTheSameControllerAsARunOnTheField() {
+        Pattern panel = Pattern.compile("<section class=\"controller-panel\".*?</section>", Pattern.DOTALL);
+        Matcher onARig = panel.matcher(SimReplayPage.live(onArmTest(false), ASSETS, false));
+        Matcher onTheField =
+                panel.matcher(SimReplayPage.live(new SimRecording("StickTeleOp", "teleop"), ASSETS, false));
+
+        assertTrue("the rig's page offers a controller", onARig.find());
+        assertTrue(onTheField.find());
+        assertEquals(onTheField.group(), onARig.group());
     }
 
     @Test

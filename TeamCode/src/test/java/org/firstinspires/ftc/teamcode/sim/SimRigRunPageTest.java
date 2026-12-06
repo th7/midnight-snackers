@@ -33,6 +33,7 @@ public class SimRigRunPageTest {
     private static final Pattern RECORDING =
             Pattern.compile("<script id=\"recording\" type=\"application/json\">(.*?)</script>", Pattern.DOTALL);
     private static final double SECONDS = 3;
+    private static final String STRAFING_LEFT = "{\"left_stick_x\":-1}";
 
     @Rule
     public TemporaryFolder folder = new TemporaryFolder();
@@ -62,6 +63,11 @@ public class SimRigRunPageTest {
     }
 
     private SimRecording ranOnARig(String name, OpMode opMode, SimDriverStation.Placement.OnARig placed) {
+        return ranOnARig(name, opMode, placed, new SimDriverStation());
+    }
+
+    private SimRecording ranOnARig(
+            String name, OpMode opMode, SimDriverStation.Placement.OnARig placed, SimDriverStation station) {
         SimRecording recording = new SimRecording(name, SimCatalog.TELEOP);
         SimRunner.record(
                 recording,
@@ -69,7 +75,7 @@ public class SimRigRunPageTest {
                 new SimRig(placed, said -> {}),
                 SECONDS,
                 folder.getRoot().toPath(),
-                new SimDriverStation(),
+                station,
                 SimRunner.Pace.FASTEST);
         return recording;
     }
@@ -111,6 +117,14 @@ public class SimRigRunPageTest {
                 new SimRigTest.DrivesStrafesAndTurns(),
                 new SimDriverStation.Placement.OnARig(
                         Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.aMecanumWithAnImuAndDeadWheels()));
+        SimDriverStation heldLeft = new SimDriverStation();
+        heldLeft.set(1, SimDriverStation.State.fromJson(new Gson().fromJson(STRAFING_LEFT, JsonObject.class)));
+        SimRecording steered = ranOnARig(
+                "Reginald's TeleOp strafing left",
+                SimCatalog.discover().find("RedTeleOp").get().opMode(),
+                new SimDriverStation.Placement.OnARig(
+                        Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.aMecanumWithAnImuAndDeadWheels()),
+                heldLeft);
         SimRecording starting = new SimRecording("Arm half up", SimCatalog.TELEOP);
         starting.madeOn(raised.madeOn());
         starting.onARig(armTestStartingAt(-30));
@@ -144,7 +158,29 @@ public class SimRigRunPageTest {
         answers.add("fitted", recordingIn(SimReplayPage.written(fitted)));
         answers.add("drawn", recordingIn(SimReplayPage.written(drawn)));
         answers.add("driven", recordingIn(SimReplayPage.written(driven)));
+        answers.add("steered", recordingIn(SimReplayPage.written(steered)));
         return new GsonBuilder().serializeNulls().create().toJson(answers);
+    }
+
+    @Test
+    public void everyPlaceholderTheRigsTemplateHoldsIsOneItsBrowserCheckFillsIn() throws IOException {
+        String template;
+        try (java.io.InputStream in = SimReplayPage.class.getResourceAsStream("rig-run.html")) {
+            template = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        java.util.Set<String> holes = new java.util.TreeSet<>();
+        Matcher found = Pattern.compile("__[A-Z_]+__").matcher(template);
+        while (found.find()) {
+            holes.add(found.group());
+        }
+        String check = new String(Files.readAllBytes(THE_CHECK), StandardCharsets.UTF_8);
+
+        assertEquals(java.util.Set.of("__TITLE__", "__DATA__", "__GAMEPAD__"), holes);
+        for (String hole : holes) {
+            assertTrue(
+                    "the browser check fills " + hole + " too, or it opens a page the bench would not serve",
+                    check.contains("'" + hole + "'"));
+        }
     }
 
     @Test
@@ -259,6 +295,30 @@ public class SimRigRunPageTest {
             idled.append(each == null ? "" : each.toString());
         }
         assertTrue(idled.toString(), idled.toString().contains("lift"));
+    }
+
+    @Test
+    public void reginaldsTeleOpHeldLeftOnTheLeftStickStrafesTheMecanumLeftAndItsPageCarriesTheStickEachTick()
+            throws IOException {
+        JsonObject steered = new Gson()
+                .fromJson(whatTheBenchAnswersTheRun(), JsonObject.class)
+                .getAsJsonObject("steered");
+
+        int last = steered.getAsJsonArray("ticks").size() - 1;
+        JsonObject held = steered.getAsJsonArray("ticks")
+                .get(last)
+                .getAsJsonObject()
+                .getAsJsonObject("gamepads")
+                .getAsJsonObject("1");
+        assertEquals(-1, held.get("left_stick_x").getAsDouble(), 0);
+        assertTrue(
+                drivetrainAt(steered, last).toString(),
+                drivetrainAt(steered, last).get("y").getAsDouble() > 0.3);
+        assertEquals(
+                drivetrainAt(steered, last).toString(),
+                0,
+                drivetrainAt(steered, last).get("x").getAsDouble(),
+                0.02);
     }
 
     private static JsonObject drivetrainAt(JsonObject recording, int tick) {

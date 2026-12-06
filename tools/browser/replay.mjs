@@ -3,7 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chrome } from './bench.mjs';
+import { chrome, GAMEPAD } from './bench.mjs';
 import { asTheBenchServesIt } from './model.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -86,6 +86,7 @@ function importMapFor(assets) {
 
 function filled(template, model, run, assets) {
   return template
+      .replace('__GAMEPAD__', () => GAMEPAD)
       .replace('__IMPORTMAP__', assets === null ? '' : importMapFor(assets))
       .replace('__ASSETS__', JSON.stringify(assets))
       .replace('__TITLE__', NAME)

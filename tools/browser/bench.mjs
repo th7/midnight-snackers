@@ -12,6 +12,8 @@ export const sim = path.join(here, '..', '..', 'TeamCode', 'src', 'test', 'resou
 
 export const gateway = path.join(sim, '..', 'gateway');
 
+export const GAMEPAD = fs.readFileSync(path.join(sim, 'gamepad.html'), 'utf8');
+
 export const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -85,6 +87,7 @@ export function theLiveView(run, assets, name) {
   const model = asTheBenchServesIt(
       JSON.parse(fs.readFileSync(path.join(sim, 'field.json'), 'utf8')), ROBOT_IN);
   return template
+      .replace('__GAMEPAD__', () => GAMEPAD)
       .replace('__IMPORTMAP__', assets === null ? '' : importMapFor(assets))
       .replace('__ASSETS__', JSON.stringify(assets))
       .replace('__TITLE__', name)

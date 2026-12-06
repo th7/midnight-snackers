@@ -43,6 +43,8 @@ public final class SimReplayPage {
 
     private static final String RIG_TEMPLATE = "rig-run.html";
 
+    private static final String GAMEPAD = "gamepad.html";
+
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
 
     private SimReplayPage() {}
@@ -143,6 +145,10 @@ public final class SimReplayPage {
     }
 
     private static String template(String name) {
+        return resource(name).replace("__GAMEPAD__", resource(GAMEPAD));
+    }
+
+    private static String resource(String name) {
         try (InputStream in = SimReplayPage.class.getResourceAsStream(name)) {
             if (in == null) {
                 throw new IllegalStateException(

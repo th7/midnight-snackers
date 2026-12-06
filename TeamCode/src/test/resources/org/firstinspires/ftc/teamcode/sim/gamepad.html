@@ -1,0 +1,284 @@
+<style>
+  :root { --pad: #e9e7e0; --pad-line: #bdb9ae; --btn: #ffffff; --btn-line: #a9a59a; --knob: #cfcbc0; --accent-ink: #ffffff; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --pad: #2a2d33; --pad-line: #4a4d55; --btn: #383b42; --btn-line: #5a5e68; --knob: #4f535c; --accent-ink: #101318; }
+  }
+  :root[data-theme="dark"] { --pad: #2a2d33; --pad-line: #4a4d55; --btn: #383b42; --btn-line: #5a5e68; --knob: #4f535c; --accent-ink: #101318; }
+  .controller-panel kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; color: var(--ink); }
+  .controller-panel { grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; }
+  .controller-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  .controller-head .section-label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 auto 0 0; }
+  .pick[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  .pick kbd { margin-left: 6px; border-color: currentColor; color: inherit; opacity: 0.8; }
+  #controller { display: block; width: 100%; max-width: 640px; height: auto; margin: 0 auto; user-select: none; -webkit-user-select: none; touch-action: none; }
+  #controller .body { fill: var(--pad); stroke: var(--pad-line); stroke-width: 1.5; }
+  #controller .btn { cursor: pointer; }
+  #controller .btn .cap { fill: var(--btn); stroke: var(--btn-line); stroke-width: 1.2; transition: fill 60ms; }
+  #controller .btn .glyph { stroke: var(--ink); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #controller .btn .name { fill: var(--muted); font: 600 11px system-ui, sans-serif; text-anchor: middle; }
+  #controller .btn.on .cap { fill: var(--accent); stroke: var(--accent); }
+  #controller .btn.on .glyph { stroke: var(--accent-ink); }
+  #controller .btn.on .name { fill: var(--accent-ink); }
+  #controller .btn:hover .cap { stroke: var(--ink); }
+  #controller .stick { cursor: grab; }
+  #controller .stick .well { fill: var(--pad); stroke: var(--pad-line); stroke-width: 1.5; }
+  #controller .stick .knob { fill: var(--knob); stroke: var(--btn-line); stroke-width: 1.2; transition: fill 60ms; }
+  #controller .stick.on .knob { fill: var(--accent); }
+  #controller .stick:hover .knob { stroke: var(--ink); }
+  #controller .klabel { font: 10px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: var(--ink); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  #controller .kbox { fill: var(--panel); stroke: var(--line); pointer-events: none; }
+  #controller .btn.on .klabel { fill: var(--accent-ink); }
+  #controller .btn.on .kbox { fill: var(--accent); stroke: var(--accent-ink); }
+  #controller .tiny { fill: var(--muted); font: 9px system-ui, sans-serif; text-anchor: middle; pointer-events: none; }
+  #controller.readonly .btn, #controller.readonly .stick { cursor: default; }
+  #controller.readonly .btn:hover .cap, #controller.readonly .stick:hover .knob { stroke: var(--btn-line); }
+  .controller-msg { color: var(--stop); font-size: 13px; margin: 6px 0 0; min-height: 1.2em; }
+</style>
+<section class="controller-panel" id="controller-panel" hidden>
+  <div class="controller-head">
+    <p class="section-label" id="controller-label">Controller</p>
+    <button class="pick" data-gamepad="1" data-key="Digit1" aria-pressed="true">Gamepad 1<kbd>1</kbd></button>
+    <button class="pick" data-gamepad="2" data-key="Digit2" aria-pressed="false">Gamepad 2<kbd>2</kbd></button>
+  </div>
+  <svg id="controller" viewBox="0 0 640 322" role="group" aria-label="PlayStation-style controller">
+
+    <g class="btn" data-button="left_trigger" data-key="KeyE"><rect class="cap" x="118" y="8" width="74" height="22" rx="8"/><text class="name" x="145" y="23">L2</text><rect class="kbox" x="164" y="12" width="20" height="14" rx="3"/><text class="klabel" x="174" y="19"></text></g>
+    <g class="btn" data-button="left_bumper" data-key="KeyQ"><rect class="cap" x="118" y="36" width="74" height="22" rx="8"/><text class="name" x="145" y="51">L1</text><rect class="kbox" x="164" y="40" width="20" height="14" rx="3"/><text class="klabel" x="174" y="47"></text></g>
+    <g class="btn" data-button="right_trigger" data-key="KeyO"><rect class="cap" x="448" y="8" width="74" height="22" rx="8"/><text class="name" x="495" y="23">R2</text><rect class="kbox" x="456" y="12" width="20" height="14" rx="3"/><text class="klabel" x="466" y="19"></text></g>
+    <g class="btn" data-button="right_bumper" data-key="KeyU"><rect class="cap" x="448" y="36" width="74" height="22" rx="8"/><text class="name" x="495" y="51">R1</text><rect class="kbox" x="456" y="40" width="20" height="14" rx="3"/><text class="klabel" x="466" y="47"></text></g>
+
+    <path class="body" d="M 135 62 H 505 C 560 62 588 95 592 140 L 610 245 C 614 285 590 318 556 318 C 522 318 506 292 492 268 L 470 262 H 170 L 148 268 C 134 292 118 318 84 318 C 50 318 26 285 30 245 L 48 140 C 52 95 80 62 135 62 Z"/>
+
+    <rect class="body" x="150" y="135" width="30" height="30"/>
+    <g class="btn" data-button="dpad_up" data-key="KeyT"><rect class="cap" x="150" y="104" width="30" height="33" rx="5"/><path class="glyph" d="M 159 122 L 165 114 L 171 122"/><rect class="kbox" x="155" y="86" width="20" height="14" rx="3"/><text class="klabel" x="165" y="93"></text></g>
+    <g class="btn" data-button="dpad_down" data-key="KeyG"><rect class="cap" x="150" y="163" width="30" height="33" rx="5"/><path class="glyph" d="M 159 178 L 165 186 L 171 178"/><rect class="kbox" x="155" y="200" width="20" height="14" rx="3"/><text class="klabel" x="165" y="207"></text></g>
+    <g class="btn" data-button="dpad_left" data-key="KeyF"><rect class="cap" x="119" y="135" width="33" height="30" rx="5"/><path class="glyph" d="M 137 144 L 129 150 L 137 156"/><rect class="kbox" x="94" y="143" width="20" height="14" rx="3"/><text class="klabel" x="104" y="150"></text></g>
+    <g class="btn" data-button="dpad_right" data-key="KeyH"><rect class="cap" x="178" y="135" width="33" height="30" rx="5"/><path class="glyph" d="M 193 144 L 201 150 L 193 156"/><rect class="kbox" x="216" y="143" width="20" height="14" rx="3"/><text class="klabel" x="226" y="150"></text></g>
+
+    <g class="btn" data-button="share" data-key="KeyC"><rect class="cap" x="228" y="92" width="14" height="30" rx="5"/><text class="tiny" x="235" y="86">share</text><rect class="kbox" x="225" y="128" width="20" height="14" rx="3"/><text class="klabel" x="235" y="135"></text></g>
+    <g class="btn" data-button="touchpad" data-key="KeyV"><rect class="cap" x="250" y="82" width="140" height="70" rx="10"/><text class="name" x="320" y="112">touchpad</text><rect class="kbox" x="310" y="126" width="20" height="14" rx="3"/><text class="klabel" x="320" y="133"></text></g>
+    <g class="btn" data-button="options" data-key="KeyB"><rect class="cap" x="398" y="92" width="14" height="30" rx="5"/><text class="tiny" x="405" y="86">options</text><rect class="kbox" x="395" y="128" width="20" height="14" rx="3"/><text class="klabel" x="405" y="135"></text></g>
+    <g class="btn" data-button="ps" data-key="KeyP"><circle class="cap" cx="320" cy="180" r="12"/><text class="name" x="320" y="184">PS</text><rect class="kbox" x="310" y="197" width="20" height="14" rx="3"/><text class="klabel" x="320" y="204"></text></g>
+
+    <g class="btn" data-button="triangle" data-key="KeyI"><circle class="cap" cx="475" cy="108" r="17"/><path class="glyph" d="M 475 99 L 484 115 H 466 Z"/><rect class="kbox" x="465" y="78" width="20" height="14" rx="3"/><text class="klabel" x="475" y="85"></text></g>
+    <g class="btn" data-button="circle" data-key="KeyL"><circle class="cap" cx="517" cy="150" r="17"/><circle class="glyph" cx="517" cy="150" r="7.5"/><rect class="kbox" x="540" y="143" width="20" height="14" rx="3"/><text class="klabel" x="550" y="150"></text></g>
+    <g class="btn" data-button="cross" data-key="KeyK"><circle class="cap" cx="475" cy="192" r="17"/><path class="glyph" d="M 468 185 L 482 199 M 482 185 L 468 199"/><rect class="kbox" x="465" y="214" width="20" height="14" rx="3"/><text class="klabel" x="475" y="221"></text></g>
+    <g class="btn" data-button="square" data-key="KeyJ"><circle class="cap" cx="433" cy="150" r="17"/><rect class="glyph" x="426" y="143" width="14" height="14"/><rect class="kbox" x="398" y="143" width="20" height="14" rx="3"/><text class="klabel" x="408" y="150"></text></g>
+
+    <g class="stick" data-stick="left" data-keys="KeyW KeyS KeyA KeyD"><circle class="well" cx="250" cy="218" r="32"/><circle class="knob" cx="250" cy="218" r="20"/></g>
+    <g class="stick" data-stick="right" data-keys="ArrowUp ArrowDown ArrowLeft ArrowRight"><circle class="well" cx="390" cy="218" r="32"/><circle class="knob" cx="390" cy="218" r="20"/></g>
+
+    <g class="keys" data-for="left">
+      <rect class="kbox" x="213" y="268" width="22" height="16" rx="3"/><text class="klabel" x="224" y="276" data-dir="0"></text>
+      <rect class="kbox" x="187" y="288" width="22" height="16" rx="3"/><text class="klabel" x="198" y="296" data-dir="2"></text>
+      <rect class="kbox" x="213" y="288" width="22" height="16" rx="3"/><text class="klabel" x="224" y="296" data-dir="1"></text>
+      <rect class="kbox" x="239" y="288" width="22" height="16" rx="3"/><text class="klabel" x="250" y="296" data-dir="3"></text>
+    </g>
+    <g class="btn" data-button="left_stick_button" data-key="KeyX"><rect class="cap" x="270" y="270" width="36" height="34" rx="6"/><text class="name" x="288" y="283">L3</text><rect class="kbox" x="278" y="287" width="20" height="14" rx="3"/><text class="klabel" x="288" y="294"></text></g>
+    <g class="keys" data-for="right">
+      <rect class="kbox" x="379" y="268" width="22" height="16" rx="3"/><text class="klabel" x="390" y="276" data-dir="0"></text>
+      <rect class="kbox" x="353" y="288" width="22" height="16" rx="3"/><text class="klabel" x="364" y="296" data-dir="2"></text>
+      <rect class="kbox" x="379" y="288" width="22" height="16" rx="3"/><text class="klabel" x="390" y="296" data-dir="1"></text>
+      <rect class="kbox" x="405" y="288" width="22" height="16" rx="3"/><text class="klabel" x="416" y="296" data-dir="3"></text>
+    </g>
+    <g class="btn" data-button="right_stick_button" data-key="KeyM"><rect class="cap" x="334" y="270" width="36" height="34" rx="6"/><text class="name" x="352" y="283">R3</text><rect class="kbox" x="342" y="287" width="20" height="14" rx="3"/><text class="klabel" x="352" y="294"></text></g>
+  </svg>
+  <p class="controller-msg" id="controller-msg" role="status"></p>
+</section>
+<script>
+window.gamepadController = ({ driving, recorded, stop, idleKey }) => {
+  const panel = document.getElementById('controller-panel');
+  const controller = document.getElementById('controller');
+  const controllerMsg = document.getElementById('controller-msg');
+  const STICK_TRAVEL = 14;
+  const STOP_KEY = 'Escape';
+
+  const keyText = code => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Escape: 'Esc' }[code]
+    || code.replace(/^Key|^Digit/, ''));
+  for (const el of controller.querySelectorAll('.btn[data-key]')) {
+    el.querySelector('.klabel').textContent = keyText(el.dataset.key);
+  }
+  for (const stickEl of controller.querySelectorAll('.stick')) {
+    const keys = stickEl.dataset.keys.split(' ');
+    for (const label of controller.querySelectorAll('.keys[data-for="' + stickEl.dataset.stick + '"] .klabel')) {
+      label.textContent = keyText(keys[parseInt(label.dataset.dir, 10)]);
+    }
+  }
+
+  const sent = { 1: {}, 2: {} };
+
+  const heldByKey = new Map();
+  const stickKeys = { 1: { left: new Set(), right: new Set() }, 2: { left: new Set(), right: new Set() } };
+  let selected = 1;
+
+  function renderController(state) {
+    controller.classList.toggle('readonly', !driving());
+    for (const el of controller.querySelectorAll('.btn[data-button]')) {
+      el.classList.toggle('on', !!state[el.dataset.button]);
+    }
+    for (const el of controller.querySelectorAll('.stick')) {
+      const x = state[el.dataset.stick + '_stick_x'] || 0, y = state[el.dataset.stick + '_stick_y'] || 0;
+      el.querySelector('.knob').setAttribute('transform', 'translate(' + (x * STICK_TRAVEL).toFixed(1) + ' ' + (y * STICK_TRAVEL).toFixed(1) + ')');
+      el.classList.toggle('on', !!state[el.dataset.stick + '_stick_button']);
+    }
+    for (const pick of panel.querySelectorAll('.pick')) {
+      pick.setAttribute('aria-pressed', String(pick.dataset.gamepad === String(selected)));
+    }
+  }
+
+  function show() {
+    renderController(driving() ? sent[selected] : recorded(selected));
+  }
+
+  function select(gamepad) {
+    selected = gamepad;
+    show();
+  }
+
+  let inFlight = false;
+  const dirty = new Set();
+  function send(gamepad) {
+    if (!driving()) return;
+    dirty.add(gamepad);
+    if (inFlight) return;
+    const next = dirty.values().next().value;
+    dirty.delete(next);
+    inFlight = true;
+    fetch('gamepad', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                       body: JSON.stringify({ gamepad: next, state: sent[next] }) })
+      .then(async r => {
+        controllerMsg.textContent = r.ok ? '' : 'The bench refused the input: ' + (await r.text());
+      })
+      .catch(() => { controllerMsg.textContent = 'Could not reach the bench; the robot keeps its last inputs.'; })
+      .then(() => { inFlight = false; if (dirty.size) send(dirty.values().next().value); });
+  }
+
+  function setInputs(gamepad, changes) {
+    const state = sent[gamepad];
+    for (const name of Object.keys(changes)) {
+      const value = changes[name];
+      if (value === false || value === 0) delete state[name]; else state[name] = value;
+    }
+    if (gamepad === selected) renderController(state);
+    send(gamepad);
+  }
+
+  function setInput(gamepad, name, value) {
+    const changes = {};
+    changes[name] = value;
+    setInputs(gamepad, changes);
+  }
+
+  function stickChanges(stick, x, y) {
+    const changes = {};
+    changes[stick + '_stick_x'] = Math.round(x * 1000) / 1000;
+    changes[stick + '_stick_y'] = Math.round(y * 1000) / 1000;
+    return changes;
+  }
+
+  function setStickFromKeys(gamepad, stick) {
+    const held = stickKeys[gamepad][stick];
+    let x = (held.has(3) ? 1 : 0) - (held.has(2) ? 1 : 0);
+    let y = (held.has(1) ? 1 : 0) - (held.has(0) ? 1 : 0);
+    if (x && y) { x *= Math.SQRT1_2; y *= Math.SQRT1_2; }
+    setInputs(gamepad, stickChanges(stick, x, y));
+  }
+
+  function releaseEverything() {
+    heldByKey.clear();
+    for (const gamepad of [1, 2]) {
+      for (const stick of ['left', 'right']) stickKeys[gamepad][stick].clear();
+      if (Object.keys(sent[gamepad]).length) { sent[gamepad] = {}; send(gamepad); }
+    }
+    renderController(sent[selected]);
+  }
+
+  for (const el of controller.querySelectorAll('.btn[data-button]')) {
+    const name = el.dataset.button;
+    const value = /_trigger$/.test(name) ? 1 : true;
+    el.addEventListener('pointerdown', e => {
+      if (!driving()) return;
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      const gamepad = selected;
+      setInput(gamepad, name, value);
+      const release = () => { setInput(gamepad, name, value === 1 ? 0 : false); el.removeEventListener('pointerup', release); el.removeEventListener('pointercancel', release); };
+      el.addEventListener('pointerup', release);
+      el.addEventListener('pointercancel', release);
+    });
+  }
+
+  for (const el of controller.querySelectorAll('.stick')) {
+    const stick = el.dataset.stick;
+    const well = el.querySelector('.well');
+    const center = { x: parseFloat(well.getAttribute('cx')), y: parseFloat(well.getAttribute('cy')) };
+    const toSvg = e => {
+      const p = controller.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
+      return p.matrixTransform(controller.getScreenCTM().inverse());
+    };
+    el.addEventListener('pointerdown', e => {
+      if (!driving()) return;
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      const gamepad = selected;
+      const move = ev => {
+        const p = toSvg(ev);
+        let x = (p.x - center.x) / STICK_TRAVEL, y = (p.y - center.y) / STICK_TRAVEL;
+        const r = Math.hypot(x, y);
+        if (r > 1) { x /= r; y /= r; }
+        setInputs(gamepad, stickChanges(stick, x, y));
+      };
+      const release = () => {
+        stickKeys[gamepad][stick].clear();
+        setInputs(gamepad, stickChanges(stick, 0, 0));
+        el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', release); el.removeEventListener('pointercancel', release);
+      };
+      el.addEventListener('pointermove', move);
+      el.addEventListener('pointerup', release);
+      el.addEventListener('pointercancel', release);
+      move(e);
+    });
+  }
+  for (const pick of panel.querySelectorAll('.pick')) {
+    pick.addEventListener('click', () => select(parseInt(pick.dataset.gamepad, 10)));
+  }
+
+  const keyMap = new Map();
+  for (const el of controller.querySelectorAll('.btn[data-button][data-key]')) keyMap.set(el.dataset.key, { button: el.dataset.button });
+  for (const el of controller.querySelectorAll('.stick[data-keys]')) {
+    el.dataset.keys.split(' ').forEach((code, dir) => keyMap.set(code, { stick: el.dataset.stick, dir }));
+  }
+  for (const pick of panel.querySelectorAll('.pick[data-key]')) keyMap.set(pick.dataset.key, { select: parseInt(pick.dataset.gamepad, 10) });
+  keyMap.set(STOP_KEY, { stop: true });
+
+  document.addEventListener('keydown', e => {
+    if (!driving()) {
+      if (idleKey) idleKey(e);
+      return;
+    }
+    const action = keyMap.get(e.code);
+    if (!action) return;
+    e.preventDefault();
+    if (e.repeat || heldByKey.has(e.code)) return;
+    if (action.select) { select(action.select); return; }
+    if (action.stop) { stop(); return; }
+    const gamepad = selected;
+    heldByKey.set(e.code, { gamepad, action });
+    if (action.button) setInput(gamepad, action.button, /_trigger$/.test(action.button) ? 1 : true);
+    else { stickKeys[gamepad][action.stick].add(action.dir); setStickFromKeys(gamepad, action.stick); }
+  });
+  document.addEventListener('keyup', e => {
+    const held = heldByKey.get(e.code);
+    if (!held) return;
+    heldByKey.delete(e.code);
+    const { gamepad, action } = held;
+    if (action.button) setInput(gamepad, action.button, /_trigger$/.test(action.button) ? 0 : false);
+    else { stickKeys[gamepad][action.stick].delete(action.dir); setStickFromKeys(gamepad, action.stick); }
+  });
+  window.addEventListener('blur', releaseEverything);
+
+  document.addEventListener('pointerdown', () => window.focus());
+
+  return { panel, show, say: text => { controllerMsg.textContent = text; } };
+};
+</script>
