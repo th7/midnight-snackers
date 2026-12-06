@@ -41,7 +41,9 @@ public class SimRigTabTest {
             + "\"motor\":\"REV HD Hex (bare)\",\"motor_name\":\"lift\",\"direction\":\"raises\","
             + "\"lower_switch\":\"liftDown\",\"gear_ratio\":20,\"spool_diameter_m\":0.04,\"mass_kg\":1,"
             + "\"lower_stop_m\":0,\"upper_stop_m\":0.6,\"start_m\":0}]}";
-    static final String NEWER = "{\"format\": 3, \"mechanisms\": []}";
+    static final String SERVO_WRIST = "{\"mechanisms\":[{\"kind\":\"servo\",\"name\":\"servo\","
+            + "\"servo_name\":\"wrist\",\"direction\":\"counterclockwise\",\"slew_s_per_60deg\":0.168,\"start_deg\":0}]}";
+    static final String NEWER = "{\"format\": 4, \"mechanisms\": []}";
 
     @Rule
     public TemporaryFolder folder = new TemporaryFolder();
@@ -102,6 +104,9 @@ public class SimRigTabTest {
         answers.add("lifted", answer(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=lift", ""));
         answers.add("switched", answer(bench, "PUT", "/rigs/" + NAMED, LIFT_SWITCHED));
         asked(bench, "PUT", "/rigs/" + NAMED, EMPTIED);
+        answers.add("servoed", answer(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=servo", ""));
+        answers.add("wristed", answer(bench, "PUT", "/rigs/" + NAMED, SERVO_WRIST));
+        asked(bench, "PUT", "/rigs/" + NAMED, EMPTIED);
         answers.add("renamed", answer(bench, "POST", "/rigs/" + NAMED + "/rename?to=" + RENAMED, ""));
         answers.add("deleted", answer(bench, "DELETE", "/rigs/" + RENAMED, ""));
         Files.createDirectories(rigs);
@@ -141,6 +146,21 @@ public class SimRigTabTest {
     }
 
     @Test
+    public void aServoSavedFromTheTabIsWrittenInTheThirdFormatByTheNameItIsConfiguredAs() throws IOException {
+        SimBench bench = aBench();
+
+        asked(bench, "POST", "/rigs?name=" + NAMED, "");
+        asked(bench, "POST", "/rigs/" + NAMED + "/mechanisms?kind=servo", "");
+        TinyHttpServer.Response saved = asked(bench, "PUT", "/rigs/" + NAMED, SERVO_WRIST);
+
+        String file = new String(Files.readAllBytes(rigs.resolve(NAMED + ".json")), StandardCharsets.UTF_8);
+        assertEquals(200, saved.status);
+        assertTrue(file, file.contains("\"format\": 3"));
+        assertTrue(file, file.contains("\"kind\": \"servo\""));
+        assertTrue(file, file.contains("\"servo_name\": \"wrist\""));
+    }
+
+    @Test
     public void whatTheRigTabsBrowserCheckIsAnsweredIsShapedAsTheBenchAnswersIt() throws IOException {
         String answered = whatTheBenchAnswersTheTab();
 
@@ -170,7 +190,8 @@ public class SimRigTabTest {
     public void theBrowserCheckSendsWhatItsAnswersWereMadeFrom() throws IOException {
         String check = new String(Files.readAllBytes(THE_CHECK), StandardCharsets.UTF_8);
 
-        for (String sent : List.of(MISNAMED, NAMED, RENAMED, GEARED_40, GEARED_0, EMPTIED, LIFT_SWITCHED)) {
+        for (String sent :
+                List.of(MISNAMED, NAMED, RENAMED, GEARED_40, GEARED_0, EMPTIED, LIFT_SWITCHED, SERVO_WRIST)) {
             assertTrue(THE_CHECK + " expects the tab to send " + sent, check.contains("'" + sent + "'"));
         }
     }

@@ -78,6 +78,11 @@ public final class SimRunStream {
                     + " and cannot run a rig with a lift or a limit switch; that needs " + LIFT_PROTOCOL;
         }
 
+        public static String cannotRunARollerOrServo(int childProtocol) {
+            return "wrong protocol: the simulator speaks " + childProtocol
+                    + " and cannot run a rig with a roller or a servo; that needs " + SERVO_PROTOCOL;
+        }
+
         public static String couldNotStartChild() {
             return "could not start the child JVM";
         }
@@ -156,7 +161,7 @@ public final class SimRunStream {
         }
     }
 
-    public static final int PROTOCOL = 16;
+    public static final int PROTOCOL = 17;
 
     public static final int OLDEST_PROTOCOL_READ = 1;
 
@@ -165,6 +170,8 @@ public final class SimRunStream {
     public static final int RIG_PROTOCOL = 15;
 
     public static final int LIFT_PROTOCOL = 16;
+
+    public static final int SERVO_PROTOCOL = 17;
 
     public static final class WrongProtocol extends RuntimeException {
         public final int childProtocol;
@@ -265,6 +272,20 @@ public final class SimRunStream {
                             + protocol
                             + ", which runs an op mode only on the field; running one on a rig needs protocol "
                             + RIG_PROTOCOL
+                            + ": the sources are older than the server. Pull develop.");
+        }
+        if (placement instanceof SimDriverStation.Placement.OnARig onARig
+                && protocol < SERVO_PROTOCOL
+                && RigFile.formatOf(onARig.rig()) > RigFile.LIFTS_FORMAT) {
+            return new Handshake(
+                    protocol,
+                    null,
+                    Outcome.cannotRunARollerOrServo(protocol),
+                    "the simulator in these sources speaks protocol "
+                            + protocol
+                            + ", which runs a rig of arms and lifts only; this rig has a roller or a servo, which"
+                            + " needs protocol "
+                            + SERVO_PROTOCOL
                             + ": the sources are older than the server. Pull develop.");
         }
         if (placement instanceof SimDriverStation.Placement.OnARig onARig
@@ -456,6 +477,40 @@ public final class SimRunStream {
             switches.add(one);
         }
         rig.add("switches", switches);
+        JsonArray rollers = new JsonArray();
+        for (RigWorld.RollerReading reading : onARig.readings().rollers()) {
+            JsonObject roller = new JsonObject();
+            roller.addProperty("name", reading.name().name());
+            roller.addProperty("motor", reading.motor().name());
+            roller.add("deg", GSON.toJsonTree(reading.degrees()));
+            roller.add("rpm", GSON.toJsonTree(reading.rpm()));
+            roller.add("power", GSON.toJsonTree(reading.power()));
+            roller.add("amps", GSON.toJsonTree(reading.amps()));
+            roller.addProperty("busy", reading.busy());
+            rollers.add(roller);
+        }
+        rig.add("rollers", rollers);
+        JsonArray servos = new JsonArray();
+        for (RigWorld.ServoReading reading : onARig.readings().servos()) {
+            JsonObject servo = new JsonObject();
+            servo.addProperty("name", reading.name().name());
+            servo.addProperty("servo", reading.servo().name());
+            servo.add("commandedDeg", GSON.toJsonTree(reading.commandedDegrees()));
+            servo.add("deg", GSON.toJsonTree(reading.degrees()));
+            servos.add(servo);
+        }
+        rig.add("servos", servos);
+        JsonArray crservos = new JsonArray();
+        for (RigWorld.ContinuousServoReading reading : onARig.readings().continuousServos()) {
+            JsonObject servo = new JsonObject();
+            servo.addProperty("name", reading.name().name());
+            servo.addProperty("servo", reading.servo().name());
+            servo.add("us", GSON.toJsonTree(reading.pulse()));
+            servo.add("rpm", GSON.toJsonTree(reading.rpm()));
+            servo.add("deg", GSON.toJsonTree(reading.degrees()));
+            crservos.add(servo);
+        }
+        rig.add("crservos", crservos);
         rig.add("idled", GSON.toJsonTree(onARig.idled()));
         t.add("rig", rig);
         return t;

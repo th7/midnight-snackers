@@ -138,6 +138,70 @@ public class RigTest {
         assertEquals("Lift", MechanismKind.LIFT.label());
         assertEquals(MechanismKind.ARM, Valid.value(MechanismKind.named("arm")));
         assertEquals(MechanismKind.LIFT, Valid.value(MechanismKind.named("lift")));
-        assertEquals("a mechanism's kind is arm, lift, not 'trebuchet'", rejection(MechanismKind.named("trebuchet")));
+        assertEquals("roller", MechanismKind.ROLLER.asked());
+        assertEquals("Roller", MechanismKind.ROLLER.label());
+        assertEquals("servo", MechanismKind.SERVO.asked());
+        assertEquals("Servo", MechanismKind.SERVO.label());
+        assertEquals("continuous_servo", MechanismKind.CONTINUOUS_SERVO.asked());
+        assertEquals("Continuous servo", MechanismKind.CONTINUOUS_SERVO.label());
+        assertEquals(
+                "a mechanism's kind is arm, lift, roller, servo, continuous_servo, not 'trebuchet'",
+                rejection(MechanismKind.named("trebuchet")));
+    }
+
+    @Test
+    public void eachKindNamesTheWaysItsDirectionCanBeSet() {
+        assertEquals(
+                List.of(
+                        new MechanismKind.Direction(
+                                "raises", "Positive power raises it, with the motor's direction left forward."),
+                        new MechanismKind.Direction(
+                                "lowers", "Positive power lowers it, with the motor's direction left forward.")),
+                MechanismKind.LIFT.directions());
+        assertEquals(
+                List.of(
+                        new MechanismKind.Direction("counterclockwise", "Counterclockwise, as its tile draws it."),
+                        new MechanismKind.Direction("clockwise", "Clockwise, as its tile draws it.")),
+                MechanismKind.ROLLER.directions());
+        assertEquals(MechanismKind.ROLLER.directions(), MechanismKind.CONTINUOUS_SERVO.directions());
+    }
+
+    @Test
+    public void eachKindSetsOutItsOwnValuesAndOnlyAMotorsKindsHaveAMotorAndOnlyThoseWithStopsHaveSwitches() {
+        assertEquals(List.of(RollerValue.values()), MechanismKind.ROLLER.settings());
+        assertEquals(List.of(PositionServoValue.values()), MechanismKind.SERVO.settings());
+        assertEquals(List.of(ContinuousServoValue.values()), MechanismKind.CONTINUOUS_SERVO.settings());
+        assertEquals(List.of(ArmValue.values()), MechanismKind.ARM.settings());
+        assertEquals(true, MechanismKind.ROLLER.turnedByAMotor());
+        assertEquals(false, MechanismKind.SERVO.turnedByAMotor());
+        assertEquals(false, MechanismKind.CONTINUOUS_SERVO.turnedByAMotor());
+        assertEquals(true, MechanismKind.LIFT.stopsAtLimitSwitches());
+        assertEquals(false, MechanismKind.ROLLER.stopsAtLimitSwitches());
+        assertEquals(false, MechanismKind.SERVO.stopsAtLimitSwitches());
+    }
+
+    @Test
+    public void aRollerAServoAndAContinuousServoAddedToARigAreEachTheDefaultOfItsKind() {
+        Rig rig = Valid.value(Valid.value(
+                        Valid.value(Valid.value(Rig.of(List.of())).adding(MechanismKind.ROLLER))
+                                .adding(MechanismKind.SERVO))
+                .adding(MechanismKind.CONTINUOUS_SERVO));
+
+        Rig.RollerMechanism roller = (Rig.RollerMechanism) rig.mechanisms().get(0);
+        assertEquals("roller", roller.roller().motorName().name());
+        assertEquals(RevMotor.HD_HEX, roller.roller().motor());
+        assertEquals(TurnDirection.COUNTERCLOCKWISE, roller.roller().direction());
+        Rig.ServoMechanism servo = (Rig.ServoMechanism) rig.mechanisms().get(1);
+        assertEquals("servo", servo.servo().servoName().name());
+        Rig.ContinuousServoMechanism continuous =
+                (Rig.ContinuousServoMechanism) rig.mechanisms().get(2);
+        assertEquals("continuous_servo", continuous.servo().servoName().name());
+        assertEquals(
+                List.of(
+                        new Rig.Device(Valid.value(DeviceName.of("roller")), Rig.DeviceKind.MOTOR),
+                        new Rig.Device(Valid.value(DeviceName.of("servo")), Rig.DeviceKind.SERVO),
+                        new Rig.Device(
+                                Valid.value(DeviceName.of("continuous_servo")), Rig.DeviceKind.CONTINUOUS_SERVO)),
+                rig.devices());
     }
 }

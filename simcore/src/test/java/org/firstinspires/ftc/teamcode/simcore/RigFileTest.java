@@ -69,6 +69,101 @@ public class RigFileTest {
         return new RigFile.Entry(texts, numbers);
     }
 
+    private static RigFile.Entry entry(Map<String, String> texts, Map<String, Double> numbers, Object... changed) {
+        for (int i = 0; i < changed.length; i += 2) {
+            String key = (String) changed[i];
+            Object value = changed[i + 1];
+            texts.remove(key);
+            numbers.remove(key);
+            if (value instanceof String text) {
+                texts.put(key, text);
+            } else if (value instanceof Number number) {
+                numbers.put(key, number.doubleValue());
+            }
+        }
+        return new RigFile.Entry(texts, numbers);
+    }
+
+    private static RigFile.Entry aRoller(Object... changed) {
+        Map<String, String> texts = new LinkedHashMap<>();
+        texts.put("kind", "roller");
+        texts.put("name", "roller");
+        texts.put("motor", "REV HD Hex (bare)");
+        texts.put("motor_name", "roller");
+        texts.put("direction", "counterclockwise");
+        Map<String, Double> numbers = new LinkedHashMap<>();
+        numbers.put("gear_ratio", 5.0);
+        numbers.put("mass_kg", 0.5);
+        numbers.put("radius_m", 0.05);
+        return entry(texts, numbers, changed);
+    }
+
+    private static RigFile.Entry aServo(Object... changed) {
+        Map<String, String> texts = new LinkedHashMap<>();
+        texts.put("kind", "servo");
+        texts.put("name", "wrist");
+        texts.put("servo_name", "wrist");
+        texts.put("direction", "counterclockwise");
+        Map<String, Double> numbers = new LinkedHashMap<>();
+        numbers.put("slew_s_per_60deg", 0.168);
+        numbers.put("start_deg", 0.0);
+        return entry(texts, numbers, changed);
+    }
+
+    private static RigFile.Entry aContinuousServo(Object... changed) {
+        Map<String, String> texts = new LinkedHashMap<>();
+        texts.put("kind", "continuous_servo");
+        texts.put("name", "spinner");
+        texts.put("servo_name", "spinner");
+        texts.put("direction", "counterclockwise");
+        Map<String, Double> numbers = new LinkedHashMap<>();
+        numbers.put("full_speed_rpm", 60.0);
+        return entry(texts, numbers, changed);
+    }
+
+    @Test
+    public void aRollerAServoAndAContinuousServoAreReadAndWrittenBackInTheThirdFormat() {
+        List<RigFile.Entry> entries = List.of(
+                aRoller("gear_ratio", 3, "direction", "clockwise"),
+                aServo("start_deg", -45, "slew_s_per_60deg", 0.2),
+                aContinuousServo("full_speed_rpm", 100));
+
+        Rig rig = Valid.value(RigFile.read(3, entries));
+
+        Rig.RollerMechanism roller = (Rig.RollerMechanism) rig.mechanisms().get(0);
+        assertEquals(3, roller.roller().value(RollerValue.GEAR_RATIO), 0);
+        assertEquals(TurnDirection.CLOCKWISE, roller.roller().direction());
+        Rig.ServoMechanism servo = (Rig.ServoMechanism) rig.mechanisms().get(1);
+        assertEquals("wrist", servo.servo().servoName().name());
+        assertEquals(-45, servo.servo().value(PositionServoValue.START), 0);
+        Rig.ContinuousServoMechanism spinner =
+                (Rig.ContinuousServoMechanism) rig.mechanisms().get(2);
+        assertEquals(100, spinner.servo().value(ContinuousServoValue.FULL_SPEED), 0);
+        assertEquals(entries, RigFile.entries(rig));
+        assertEquals(3, RigFile.formatOf(rig));
+        assertEquals(3, RigFile.formatOf(Valid.value(RigFile.read(3, List.of(aServo())))));
+        assertEquals(2, RigFile.formatOf(Valid.value(RigFile.read(3, List.of(aLift())))));
+    }
+
+    @Test
+    public void aServoHasNoMotorAndNoLimitSwitchAndARollerNoLimitSwitch() {
+        assertEquals(
+                "mechanism 1 (wrist): a servo has no motor",
+                rejection(RigFile.read(3, List.of(aServo("motor", "REV Core Hex")))));
+        assertEquals(
+                "mechanism 1 (wrist): a servo has a servo_name",
+                rejection(RigFile.read(3, List.of(aServo("servo_name", null)))));
+        assertEquals(
+                "mechanism 1 (roller): a roller has no lower_switch",
+                rejection(RigFile.read(3, List.of(aRoller("lower_switch", "rollerDown")))));
+        assertEquals(
+                "mechanism 1 (spinner): a direction is counterclockwise or clockwise, not 'raises'",
+                rejection(RigFile.read(3, List.of(aContinuousServo("direction", "raises")))));
+        assertEquals(
+                "two devices are named 'wrist', in wrist and in spinner",
+                rejection(RigFile.read(3, List.of(aServo(), aContinuousServo("servo_name", "wrist")))));
+    }
+
     @Test
     public void aLiftWithALimitSwitchAtItsLowerStopIsReadAndWrittenBack() {
         Rig rig = Valid.value(RigFile.read(2, List.of(aLift("spool_diameter_m", 0.03, "lower_switch", "liftDown"))));
@@ -98,7 +193,7 @@ public class RigFileTest {
 
     @Test
     public void aRigOfArmsWithoutSwitchesIsWrittenInTheFirstFormatSoASimulatorFromBeforeLiftsStillReadsIt() {
-        assertEquals(2, RigFile.FORMAT);
+        assertEquals(3, RigFile.FORMAT);
         assertEquals(1, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm())))));
         assertEquals(2, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm("lower_switch", "armDown"))))));
         assertEquals(2, RigFile.formatOf(Valid.value(RigFile.read(2, List.of(anArm(), aLift())))));
@@ -153,8 +248,8 @@ public class RigFileTest {
     @Test
     public void aFileStampedWithAFormatNewerThanAnyThisSimulatorReadsIsRefusedNamingTheVersion() {
         assertEquals(
-                "this rig is in format 3, newer than the 2 this simulator reads: pull develop",
-                rejection(RigFile.read(3, List.of(anArm()))));
+                "this rig is in format 4, newer than the 3 this simulator reads: pull develop",
+                rejection(RigFile.read(4, List.of(anArm()))));
         assertEquals("a rig's format is a whole number from 1, not 0.5", rejection(RigFile.read(0.5, List.of())));
         assertEquals(
                 "a rig's format is a whole number from 1, not NaN", rejection(RigFile.read(Double.NaN, List.of())));
@@ -163,7 +258,7 @@ public class RigFileTest {
     @Test
     public void aMechanismOfAKindNoRigHasIsRefusedNamingTheKinds() {
         assertEquals(
-                "mechanism 1: a mechanism's kind is arm, lift, not 'trebuchet'",
+                "mechanism 1: a mechanism's kind is arm, lift, roller, servo, continuous_servo, not 'trebuchet'",
                 rejection(RigFile.read(1, List.of(anArm("kind", "trebuchet")))));
     }
 

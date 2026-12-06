@@ -9,7 +9,18 @@ public enum MechanismKind {
     LIFT(
             "Lift",
             "One motor through a gear ratio winds a spool that raises a carriage against gravity, between two hard"
-                    + " stops.");
+                    + " stops."),
+    ROLLER("Roller", "One motor through a gear ratio spins a disc with no stops."),
+    SERVO(
+            "Servo",
+            "A REV Smart Robot Servo in angular mode, which the code drives as a Servo: 500 to 2500 microseconds turn"
+                    + " its horn from -135 to +135 degrees, slewing at its rate."),
+    CONTINUOUS_SERVO(
+            "Continuous servo",
+            "A REV Smart Robot Servo in continuous mode, which the code drives as a CRServo: 1500 microseconds holds it"
+                    + " still and 2500 turn it at full speed.");
+
+    public record Direction(String asked, String says) {}
 
     private final String label;
     private final String says;
@@ -40,5 +51,52 @@ public enum MechanismKind {
 
     public String says() {
         return says;
+    }
+
+    public List<MechanismValue> settings() {
+        MechanismValue[] each =
+                switch (this) {
+                    case ARM -> ArmValue.values();
+                    case LIFT -> LiftValue.values();
+                    case ROLLER -> RollerValue.values();
+                    case SERVO -> PositionServoValue.values();
+                    case CONTINUOUS_SERVO -> ContinuousServoValue.values();
+                };
+        List<MechanismValue> settings = new ArrayList<>();
+        for (MechanismValue value : each) {
+            settings.add(value);
+        }
+        return settings;
+    }
+
+    public boolean turnedByAMotor() {
+        return switch (this) {
+            case ARM, LIFT, ROLLER -> true;
+            case SERVO, CONTINUOUS_SERVO -> false;
+        };
+    }
+
+    public boolean stopsAtLimitSwitches() {
+        return switch (this) {
+            case ARM, LIFT -> true;
+            case ROLLER, SERVO, CONTINUOUS_SERVO -> false;
+        };
+    }
+
+    public List<Direction> directions() {
+        List<Direction> directions = new ArrayList<>();
+        switch (this) {
+            case ARM, LIFT -> {
+                for (RaiseDirection direction : RaiseDirection.values()) {
+                    directions.add(new Direction(direction.asked(), direction.says()));
+                }
+            }
+            case ROLLER, SERVO, CONTINUOUS_SERVO -> {
+                for (TurnDirection direction : TurnDirection.values()) {
+                    directions.add(new Direction(direction.asked(), direction.says()));
+                }
+            }
+        }
+        return directions;
     }
 }

@@ -433,6 +433,72 @@ public class SimRunStreamTest {
     }
 
     @Test
+    public void aChildThatRunsARollerOrAServoSpeaksProtocolSeventeen() {
+        assertEquals(17, SimRunStream.SERVO_PROTOCOL);
+        assertTrue(SimRunStream.PROTOCOL >= SimRunStream.SERVO_PROTOCOL);
+    }
+
+    @Test
+    public void aChildFromBeforeServosIsRefusedARigWithARollerOrAServoButStillRunsARigWithALift() {
+        int older = SimRunStream.SERVO_PROTOCOL - 1;
+        SimDriverStation.Placement.OnARig turning = new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of("servo-test")), SimRigTest.aRollerAWristAndASpinner());
+        SimDriverStation.Placement.OnARig lifting = new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of("lift-test")), SimRigTest.aLiftWithASwitchAtItsLowerStop());
+
+        SimRunStream.Handshake withAServo = SimRunStream.handshake(SimRunStream.helloOf(older), turning);
+        SimRunStream.Handshake withALift = SimRunStream.handshake(SimRunStream.helloOf(older), lifting);
+
+        assertEquals(SimRunStream.Outcome.cannotRunARollerOrServo(older), withAServo.outcome);
+        assertTrue(withAServo.outcome, withAServo.outcome.startsWith("wrong protocol"));
+        assertTrue(withAServo.message, withAServo.message.contains("protocol " + SimRunStream.SERVO_PROTOCOL));
+        assertTrue(withAServo.message, withAServo.message.contains("Pull develop"));
+        assertNull("a refused run is sent nothing", withAServo.startLine);
+        assertFalse(withALift.message, withALift.refused());
+    }
+
+    @Test
+    public void aTickOnARigCarriesEachRollerServoAndContinuousServoAsItReads() {
+        Heard heard = new Heard();
+        SimRecording.Tick onARig = SimRecording.Tick.at(0.5, new Pose2d(0, 0, 0), "", new double[0], List.of())
+                .onARig(
+                        new RigWorld.Readings(
+                                List.of(),
+                                List.of(),
+                                List.of(),
+                                List.of(new RigWorld.RollerReading(
+                                        Valid.value(MechanismName.of("roller")),
+                                        Valid.value(DeviceName.of("roller")),
+                                        -12.3456,
+                                        1199.9876,
+                                        1,
+                                        0.0004,
+                                        false)),
+                                List.of(new RigWorld.ServoReading(
+                                        Valid.value(MechanismName.of("wrist")),
+                                        Valid.value(DeviceName.of("wrist")),
+                                        0,
+                                        -29.98765)),
+                                List.of(new RigWorld.ContinuousServoReading(
+                                        Valid.value(MechanismName.of("spinner")),
+                                        Valid.value(DeviceName.of("spinner")),
+                                        2400,
+                                        90,
+                                        123.4567))),
+                        List.of())
+                .tick();
+
+        SimRunStream.accept(SimRunStream.tick(onARig), heard);
+
+        assertEquals(
+                "{\"arms\":[],\"lifts\":[],\"switches\":[],\"rollers\":[{\"name\":\"roller\",\"motor\":\"roller\","
+                        + "\"deg\":-12.346,\"rpm\":1199.988,\"power\":1.0,\"amps\":0.0,\"busy\":false}],\"servos\":[{\"name\":\"wrist\","
+                        + "\"servo\":\"wrist\",\"commandedDeg\":0.0,\"deg\":-29.988}],\"crservos\":[{\"name\":\"spinner\","
+                        + "\"servo\":\"spinner\",\"us\":2400.0,\"rpm\":90.0,\"deg\":123.457}],\"idled\":[]}",
+                heard.ticks.get(0).getAsJsonObject("rig").toString());
+    }
+
+    @Test
     public void aTickOnARigCarriesEachLiftAndEachLimitSwitchAsItReads() {
         Heard heard = new Heard();
         SimRecording.Tick onARig = SimRecording.Tick.at(0.5, new Pose2d(0, 0, 0), "", new double[0], List.of())
@@ -461,7 +527,8 @@ public class SimRunStreamTest {
         assertEquals(
                 "{\"arms\":[],\"lifts\":[{\"name\":\"lift\",\"motor\":\"lift\",\"m\":0.123,\"mPerS\":-0.057,"
                         + "\"power\":-0.5,\"amps\":1.5,\"stop\":\"none\",\"busy\":true}],\"switches\":[{\"name\":\"liftDown\","
-                        + "\"mechanism\":\"lift\",\"at\":\"lower\",\"pressed\":false}],\"idled\":[]}",
+                        + "\"mechanism\":\"lift\",\"at\":\"lower\",\"pressed\":false}],\"rollers\":[],\"servos\":[],"
+                        + "\"crservos\":[],\"idled\":[]}",
                 heard.ticks.get(0).getAsJsonObject("rig").toString());
     }
 
@@ -494,7 +561,7 @@ public class SimRunStreamTest {
         assertEquals(
                 "{\"arms\":[{\"name\":\"arm\",\"motor\":\"arm\",\"deg\":12.346,\"degPerS\":-45.679,"
                         + "\"power\":0.5,\"amps\":3.21,\"stop\":\"none\",\"busy\":true}],\"lifts\":[],\"switches\":[],"
-                        + "\"idled\":[\"DcMotorEx leftFront\"]}",
+                        + "\"rollers\":[],\"servos\":[],\"crservos\":[],\"idled\":[\"DcMotorEx leftFront\"]}",
                 tick.getAsJsonObject("rig").toString());
     }
 

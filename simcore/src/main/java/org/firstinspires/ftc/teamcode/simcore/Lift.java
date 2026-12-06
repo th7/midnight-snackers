@@ -25,16 +25,11 @@ public final class Lift {
 
     public static Checked<Lift> of(
             RevMotor motor, Map<LiftValue, Double> given, DeviceName motorName, RaiseDirection direction) {
-        EnumMap<LiftValue, Double> values = new EnumMap<>(LiftValue.class);
-        for (LiftValue value : LiftValue.values()) {
-            Double asked = given.get(value);
-            Checked<Double> admitted = value.admits(asked == null ? value.byDefault() : asked);
-            if (admitted instanceof Checked.Rejected<Double> rejected) {
-                return Checked.rejected(rejected.rule());
-            }
-            values.put(value, admitted.orElse(value.byDefault()));
-        }
-        Lift lift = new Lift(motor, values, motorName, direction);
+        return MechanismValue.admitted(LiftValue.values(), given, new EnumMap<>(LiftValue.class))
+                .then(values -> checked(new Lift(motor, values, motorName, direction)));
+    }
+
+    private static Checked<Lift> checked(Lift lift) {
         double lower = lift.value(LiftValue.LOWER_STOP);
         double upper = lift.value(LiftValue.UPPER_STOP);
         double start = lift.value(LiftValue.START);

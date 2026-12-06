@@ -12,14 +12,17 @@ public final class Rig {
 
     public enum DeviceKind {
         MOTOR,
-        TOUCH_SENSOR
+        TOUCH_SENSOR,
+        SERVO,
+        CONTINUOUS_SERVO
     }
 
     public record Device(DeviceName name, DeviceKind kind) {}
 
     public record Motor(DeviceName name, RevMotor motor) {}
 
-    public sealed interface Mechanism permits ArmMechanism, LiftMechanism {
+    public sealed interface Mechanism
+            permits ArmMechanism, LiftMechanism, RollerMechanism, ServoMechanism, ContinuousServoMechanism {
         MechanismName name();
 
         List<Motor> motors();
@@ -57,6 +60,52 @@ public final class Rig {
         @Override
         public List<Motor> motors() {
             return List.of(new Motor(lift.motorName(), lift.motor()));
+        }
+    }
+
+    public record RollerMechanism(MechanismName name, Roller roller) implements Mechanism {
+        @Override
+        public List<Motor> motors() {
+            return List.of(new Motor(roller.motorName(), roller.motor()));
+        }
+
+        @Override
+        public LimitSwitches switches() {
+            return LimitSwitches.none();
+        }
+    }
+
+    public record ServoMechanism(MechanismName name, PositionServo servo) implements Mechanism {
+        @Override
+        public List<Motor> motors() {
+            return List.of();
+        }
+
+        @Override
+        public LimitSwitches switches() {
+            return LimitSwitches.none();
+        }
+
+        @Override
+        public List<Device> devices() {
+            return List.of(new Device(servo.servoName(), DeviceKind.SERVO));
+        }
+    }
+
+    public record ContinuousServoMechanism(MechanismName name, ContinuousServo servo) implements Mechanism {
+        @Override
+        public List<Motor> motors() {
+            return List.of();
+        }
+
+        @Override
+        public LimitSwitches switches() {
+            return LimitSwitches.none();
+        }
+
+        @Override
+        public List<Device> devices() {
+            return List.of(new Device(servo.servoName(), DeviceKind.CONTINUOUS_SERVO));
         }
     }
 
@@ -123,6 +172,27 @@ public final class Rig {
                                         .then(motorName -> Lift.of(
                                                 RevMotor.HD_HEX, new HashMap<>(), motorName, RaiseDirection.RAISES))
                                         .map(lift -> new LiftMechanism(mechanismName, lift)));
+                    case ROLLER ->
+                        MechanismName.of(free)
+                                .then(mechanismName -> DeviceName.of(free)
+                                        .then(motorName -> Roller.of(
+                                                RevMotor.HD_HEX,
+                                                new HashMap<>(),
+                                                motorName,
+                                                TurnDirection.COUNTERCLOCKWISE))
+                                        .map(roller -> new RollerMechanism(mechanismName, roller)));
+                    case SERVO ->
+                        MechanismName.of(free)
+                                .then(mechanismName -> DeviceName.of(free)
+                                        .then(servoName -> PositionServo.of(
+                                                new HashMap<>(), servoName, TurnDirection.COUNTERCLOCKWISE))
+                                        .map(servo -> new ServoMechanism(mechanismName, servo)));
+                    case CONTINUOUS_SERVO ->
+                        MechanismName.of(free)
+                                .then(mechanismName -> DeviceName.of(free)
+                                        .then(servoName -> ContinuousServo.of(
+                                                new HashMap<>(), servoName, TurnDirection.COUNTERCLOCKWISE))
+                                        .map(servo -> new ContinuousServoMechanism(mechanismName, servo)));
                 };
         return added.then(mechanism -> {
             List<Mechanism> more = new ArrayList<>(mechanisms);

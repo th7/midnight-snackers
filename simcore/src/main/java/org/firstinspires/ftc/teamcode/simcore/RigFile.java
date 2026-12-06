@@ -11,12 +11,14 @@ import java.util.Set;
 import java.util.function.ToDoubleFunction;
 
 public final class RigFile {
-    public static final int FORMAT = 2;
+    public static final int FORMAT = 3;
+    public static final int LIFTS_FORMAT = 2;
     public static final int ARMS_ONLY_FORMAT = 1;
     public static final String KIND = "kind";
     public static final String NAME = "name";
     public static final String MOTOR = "motor";
     public static final String MOTOR_NAME = "motor_name";
+    public static final String SERVO_NAME = "servo_name";
     public static final String DIRECTION = "direction";
     public static final String LOWER_SWITCH = "lower_switch";
     public static final String UPPER_SWITCH = "upper_switch";
@@ -29,18 +31,26 @@ public final class RigFile {
         return List.of(KIND, NAME, MOTOR, MOTOR_NAME, DIRECTION);
     }
 
+    public static List<String> servoTexts() {
+        return List.of(KIND, NAME, SERVO_NAME, DIRECTION);
+    }
+
     public static List<String> switchTexts() {
         return List.of(LOWER_SWITCH, UPPER_SWITCH);
     }
 
     public static int formatOf(Rig rig) {
+        int format = ARMS_ONLY_FORMAT;
         for (Rig.Mechanism mechanism : rig.mechanisms()) {
-            if (!(mechanism instanceof Rig.ArmMechanism)
-                    || !mechanism.switches().each().isEmpty()) {
-                return FORMAT;
+            if (mechanism instanceof Rig.ArmMechanism || mechanism instanceof Rig.LiftMechanism) {
+                boolean liftOrSwitch = mechanism instanceof Rig.LiftMechanism
+                        || !mechanism.switches().each().isEmpty();
+                format = StrictMath.max(format, liftOrSwitch ? LIFTS_FORMAT : ARMS_ONLY_FORMAT);
+            } else {
+                format = FORMAT;
             }
         }
-        return ARMS_ONLY_FORMAT;
+        return format;
     }
 
     public static Checked<Rig> read(double format, List<Entry> entries) {
@@ -67,44 +77,71 @@ public final class RigFile {
             if (mechanism instanceof Rig.ArmMechanism arm) {
                 Arm one = arm.arm();
                 entries.add(entry(
-                        MechanismKind.ARM,
-                        arm,
-                        one.motor(),
-                        one.motorName(),
-                        one.direction(),
+                        motorized(MechanismKind.ARM, arm, one.motor(), one.motorName(), one.direction()),
                         ArmValue.values(),
                         value -> one.value(value)));
             } else if (mechanism instanceof Rig.LiftMechanism lift) {
                 Lift one = lift.lift();
                 entries.add(entry(
-                        MechanismKind.LIFT,
-                        lift,
-                        one.motor(),
-                        one.motorName(),
-                        one.direction(),
+                        motorized(MechanismKind.LIFT, lift, one.motor(), one.motorName(), one.direction()),
                         LiftValue.values(),
+                        value -> one.value(value)));
+            } else if (mechanism instanceof Rig.RollerMechanism roller) {
+                Roller one = roller.roller();
+                Map<String, String> texts = named(MechanismKind.ROLLER, roller);
+                texts.put(MOTOR, one.motor().label());
+                texts.put(MOTOR_NAME, one.motorName().name());
+                texts.put(DIRECTION, one.direction().asked());
+                entries.add(entry(texts, RollerValue.values(), value -> one.value(value)));
+            } else if (mechanism instanceof Rig.ServoMechanism servo) {
+                PositionServo one = servo.servo();
+                entries.add(entry(
+                        servoed(MechanismKind.SERVO, servo, one.servoName(), one.direction()),
+                        PositionServoValue.values(),
+                        value -> one.value(value)));
+            } else if (mechanism instanceof Rig.ContinuousServoMechanism servo) {
+                ContinuousServo one = servo.servo();
+                entries.add(entry(
+                        servoed(MechanismKind.CONTINUOUS_SERVO, servo, one.servoName(), one.direction()),
+                        ContinuousServoValue.values(),
                         value -> one.value(value)));
             }
         }
         return entries;
     }
 
-    private static <V extends MechanismValue> Entry entry(
+    private static Map<String, String> named(MechanismKind kind, Rig.Mechanism mechanism) {
+        Map<String, String> texts = new LinkedHashMap<>();
+        texts.put(KIND, kind.asked());
+        texts.put(NAME, mechanism.name().name());
+        return texts;
+    }
+
+    private static Map<String, String> motorized(
             MechanismKind kind,
             Rig.Mechanism mechanism,
             RevMotor motor,
             DeviceName motorName,
-            RaiseDirection direction,
-            V[] values,
-            ToDoubleFunction<V> valueOf) {
-        Map<String, String> texts = new LinkedHashMap<>();
-        texts.put(KIND, kind.asked());
-        texts.put(NAME, mechanism.name().name());
+            RaiseDirection direction) {
+        Map<String, String> texts = named(kind, mechanism);
         texts.put(MOTOR, motor.label());
         texts.put(MOTOR_NAME, motorName.name());
         texts.put(DIRECTION, direction.asked());
         mechanism.switches().lower().ifPresent(name -> texts.put(LOWER_SWITCH, name.name()));
         mechanism.switches().upper().ifPresent(name -> texts.put(UPPER_SWITCH, name.name()));
+        return texts;
+    }
+
+    private static Map<String, String> servoed(
+            MechanismKind kind, Rig.Mechanism mechanism, DeviceName servoName, TurnDirection direction) {
+        Map<String, String> texts = named(kind, mechanism);
+        texts.put(SERVO_NAME, servoName.name());
+        texts.put(DIRECTION, direction.asked());
+        return texts;
+    }
+
+    private static <V extends MechanismValue> Entry entry(
+            Map<String, String> texts, V[] values, ToDoubleFunction<V> valueOf) {
         Map<String, Double> numbers = new LinkedHashMap<>();
         for (V value : values) {
             numbers.put(value.asked(), valueOf.applyAsDouble(value));
@@ -124,13 +161,16 @@ public final class RigFile {
                         known -> (switch (known) {
                                     case ARM -> arm(entry);
                                     case LIFT -> lift(entry);
+                                    case ROLLER -> roller(entry);
+                                    case SERVO -> servo(entry);
+                                    case CONTINUOUS_SERVO -> continuousServo(entry);
                                 })
                                 .fold(Checked::ok, rule -> Checked.rejected(which + rule)),
                         rule -> Checked.rejected("mechanism " + number + ": " + rule));
     }
 
     private static Checked<Rig.Mechanism> arm(Entry entry) {
-        Checked<Entry> whole = whole("an arm", entry, ArmValue.values());
+        Checked<Entry> whole = whole("an arm", entry, motorizedTexts(), switchTexts(), ArmValue.values());
         if (whole instanceof Checked.Rejected<Entry> rejected) {
             return Checked.rejected(rejected.rule());
         }
@@ -149,7 +189,7 @@ public final class RigFile {
     }
 
     private static Checked<Rig.Mechanism> lift(Entry entry) {
-        Checked<Entry> whole = whole("a lift", entry, LiftValue.values());
+        Checked<Entry> whole = whole("a lift", entry, motorizedTexts(), switchTexts(), LiftValue.values());
         if (whole instanceof Checked.Rejected<Entry> rejected) {
             return Checked.rejected(rejected.rule());
         }
@@ -167,6 +207,59 @@ public final class RigFile {
                                         switches(entry).map(switches -> new Rig.LiftMechanism(name, lift, switches)))));
     }
 
+    private static Checked<Rig.Mechanism> roller(Entry entry) {
+        Checked<Entry> whole = whole("a roller", entry, motorizedTexts(), List.of(), RollerValue.values());
+        if (whole instanceof Checked.Rejected<Entry> rejected) {
+            return Checked.rejected(rejected.rule());
+        }
+        Map<RollerValue, Double> values = new EnumMap<>(RollerValue.class);
+        for (RollerValue value : RollerValue.values()) {
+            values.put(value, entry.numbers().getOrDefault(value.asked(), value.byDefault()));
+        }
+        String text = "";
+        return MechanismName.of(entry.texts().getOrDefault(NAME, text))
+                .then(name -> RevMotor.named(entry.texts().getOrDefault(MOTOR, text))
+                        .then(motor -> TurnDirection.named(entry.texts().getOrDefault(DIRECTION, text))
+                                .then(direction -> DeviceName.of(entry.texts().getOrDefault(MOTOR_NAME, text))
+                                        .then(motorName -> Roller.of(motor, values, motorName, direction))))
+                        .map(roller -> new Rig.RollerMechanism(name, roller)));
+    }
+
+    private static Checked<Rig.Mechanism> servo(Entry entry) {
+        Checked<Entry> whole = whole("a servo", entry, servoTexts(), List.of(), PositionServoValue.values());
+        if (whole instanceof Checked.Rejected<Entry> rejected) {
+            return Checked.rejected(rejected.rule());
+        }
+        Map<PositionServoValue, Double> values = new EnumMap<>(PositionServoValue.class);
+        for (PositionServoValue value : PositionServoValue.values()) {
+            values.put(value, entry.numbers().getOrDefault(value.asked(), value.byDefault()));
+        }
+        String text = "";
+        return MechanismName.of(entry.texts().getOrDefault(NAME, text))
+                .then(name -> TurnDirection.named(entry.texts().getOrDefault(DIRECTION, text))
+                        .then(direction -> DeviceName.of(entry.texts().getOrDefault(SERVO_NAME, text))
+                                .then(servoName -> PositionServo.of(values, servoName, direction)))
+                        .map(servo -> new Rig.ServoMechanism(name, servo)));
+    }
+
+    private static Checked<Rig.Mechanism> continuousServo(Entry entry) {
+        Checked<Entry> whole =
+                whole("a continuous servo", entry, servoTexts(), List.of(), ContinuousServoValue.values());
+        if (whole instanceof Checked.Rejected<Entry> rejected) {
+            return Checked.rejected(rejected.rule());
+        }
+        Map<ContinuousServoValue, Double> values = new EnumMap<>(ContinuousServoValue.class);
+        for (ContinuousServoValue value : ContinuousServoValue.values()) {
+            values.put(value, entry.numbers().getOrDefault(value.asked(), value.byDefault()));
+        }
+        String text = "";
+        return MechanismName.of(entry.texts().getOrDefault(NAME, text))
+                .then(name -> TurnDirection.named(entry.texts().getOrDefault(DIRECTION, text))
+                        .then(direction -> DeviceName.of(entry.texts().getOrDefault(SERVO_NAME, text))
+                                .then(servoName -> ContinuousServo.of(values, servoName, direction)))
+                        .map(servo -> new Rig.ContinuousServoMechanism(name, servo)));
+    }
+
     private static Checked<LimitSwitches> switches(Entry entry) {
         return switchAt(entry, LOWER_SWITCH)
                 .then(lower -> switchAt(entry, UPPER_SWITCH).map(upper -> new LimitSwitches(lower, upper)));
@@ -181,9 +274,8 @@ public final class RigFile {
                 .fold(name -> Checked.ok(Optional.of(name)), rule -> Checked.rejected(key + ": " + rule));
     }
 
-    private static Checked<Entry> whole(String a, Entry entry, MechanismValue[] values) {
-        List<String> texts = motorizedTexts();
-        List<String> optional = switchTexts();
+    private static Checked<Entry> whole(
+            String a, Entry entry, List<String> texts, List<String> optional, MechanismValue[] values) {
         List<String> numbers = new ArrayList<>();
         for (MechanismValue value : values) {
             numbers.add(value.asked());

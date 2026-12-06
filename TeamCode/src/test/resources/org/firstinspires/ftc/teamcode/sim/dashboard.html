@@ -2277,7 +2277,23 @@
         { key: 'motor', label: 'Motor', says: 'The motor winding the spool, as its maker\'s sheet gives it.' },
         { key: 'motor_name', label: 'Configured as', says: 'The name the code asks the hardware map for the motor by.' },
         { key: 'direction', label: 'Positive power', says: 'Which way the carriage moves on positive power with the motor\'s direction left forward.' }
-      ].concat(SWITCHES)
+      ].concat(SWITCHES),
+      roller: [
+        { key: 'name', label: 'Name', says: 'What the rig calls this mechanism.' },
+        { key: 'motor', label: 'Motor', says: 'The motor spinning the roller, as its maker\'s sheet gives it.' },
+        { key: 'motor_name', label: 'Configured as', says: 'The name the code asks the hardware map for the motor by.' },
+        { key: 'direction', label: 'Positive power', says: 'Which way the roller turns on positive power with the motor\'s direction left forward.' }
+      ],
+      servo: [
+        { key: 'name', label: 'Name', says: 'What the rig calls this mechanism.' },
+        { key: 'servo_name', label: 'Configured as', says: 'The name the code asks the hardware map for the Servo by.' },
+        { key: 'direction', label: 'A longer pulse', says: 'Which way a longer pulse turns the horn, with the servo\'s direction left forward.' }
+      ],
+      continuous_servo: [
+        { key: 'name', label: 'Name', says: 'What the rig calls this mechanism.' },
+        { key: 'servo_name', label: 'Configured as', says: 'The name the code asks the hardware map for the CRServo by.' },
+        { key: 'direction', label: 'Positive power', says: 'Which way it turns on positive power with the servo\'s direction left forward.' }
+      ]
     };
 
     var listing = null;

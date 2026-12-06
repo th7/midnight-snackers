@@ -4,6 +4,7 @@ import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.acmerobotics.roadrunner.Pose2d;
 import com.qualcomm.robotcore.hardware.AnalogInput;
 import com.qualcomm.robotcore.hardware.CRServo;
+import com.qualcomm.robotcore.hardware.CRServoImplEx;
 import com.qualcomm.robotcore.hardware.ColorSensor;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
@@ -12,6 +13,7 @@ import com.qualcomm.robotcore.hardware.HardwareDevice;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.LED;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.ServoImplEx;
 import com.qualcomm.robotcore.hardware.TouchSensor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -25,6 +27,7 @@ import java.util.function.Consumer;
 import org.firstinspires.ftc.teamcode.fakes.FakeDashboard;
 import org.firstinspires.ftc.teamcode.fakes.FakeDcMotorEx;
 import org.firstinspires.ftc.teamcode.fakes.FakeImu;
+import org.firstinspires.ftc.teamcode.fakes.FakeServoController;
 import org.firstinspires.ftc.teamcode.fakes.FakeTouchSensor;
 import org.firstinspires.ftc.teamcode.fakes.FakeVoltageSensor;
 import org.firstinspires.ftc.teamcode.simcore.DeviceName;
@@ -36,6 +39,7 @@ import org.firstinspires.ftc.teamcode.simcore.RigWorld;
 import org.firstinspires.ftc.teamcode.simcore.RunMode;
 import org.firstinspires.ftc.teamcode.simcore.Seconds;
 import org.firstinspires.ftc.teamcode.simcore.Sense;
+import org.firstinspires.ftc.teamcode.simcore.ServoSignal;
 import org.firstinspires.ftc.teamcode.simcore.ZeroPower;
 
 public final class SimRig implements SimWorld {
@@ -46,6 +50,8 @@ public final class SimRig implements SimWorld {
     private final Map<DeviceName, FakeDcMotorEx> motors = new LinkedHashMap<>();
     private final Map<DeviceName, MotorType> types = new HashMap<>();
     private final Map<DeviceName, FakeTouchSensor> switches = new HashMap<>();
+    private final FakeServoController servoController = new FakeServoController();
+    private final Map<DeviceName, Integer> servoPorts = new HashMap<>();
     private final FakeVoltageSensor battery = new FakeVoltageSensor(RigWorld.BATTERY_VOLTS);
     private final FakeDashboard dashboard = new FakeDashboard();
     private final List<String> idledSinceTheLastTick = new ArrayList<>();
@@ -71,6 +77,18 @@ public final class SimRig implements SimWorld {
                 FakeTouchSensor sensor = new FakeTouchSensor();
                 switches.put(each.name(), sensor);
                 hardwareMap.touchSensor.put(each.name().name(), sensor);
+            }
+            for (Rig.Device device : mechanism.devices()) {
+                int port = servoPorts.size();
+                if (device.kind() == Rig.DeviceKind.SERVO) {
+                    servoPorts.put(device.name(), port);
+                    hardwareMap.servo.put(device.name().name(), new ServoImplEx(servoController, port, null));
+                } else if (device.kind() == Rig.DeviceKind.CONTINUOUS_SERVO) {
+                    servoPorts.put(device.name(), port);
+                    hardwareMap.crservo.put(
+                            device.name().name(),
+                            new CRServoImplEx(servoController, port, DcMotorSimple.Direction.FORWARD, null));
+                }
             }
         }
         hardwareMap.voltageSensor.put(BATTERY, battery);
@@ -103,7 +121,7 @@ public final class SimRig implements SimWorld {
     @Override
     public void step(double dtSeconds) {
         nanos += Math.round(dtSeconds * 1e9);
-        world = world.step(asked(), Valid.value(Seconds.of(dtSeconds))).fold(next -> next, rule -> {
+        world = world.step(asked(), heard(), Valid.value(Seconds.of(dtSeconds))).fold(next -> next, rule -> {
             throw new IllegalStateException(rule);
         });
         readTheSensors();
@@ -145,6 +163,14 @@ public final class SimRig implements SimWorld {
                             zeroPower(motor.getZeroPowerBehavior())));
         }
         return asked;
+    }
+
+    private Map<DeviceName, ServoSignal> heard() {
+        Map<DeviceName, ServoSignal> heard = new HashMap<>();
+        for (Map.Entry<DeviceName, Integer> servo : servoPorts.entrySet()) {
+            heard.put(servo.getKey(), servoController.signal(servo.getValue()));
+        }
+        return heard;
     }
 
     private void readTheSensors() {

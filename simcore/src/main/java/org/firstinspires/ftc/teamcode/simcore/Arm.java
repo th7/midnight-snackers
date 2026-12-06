@@ -31,16 +31,11 @@ public final class Arm {
 
     public static Checked<Arm> of(
             RevMotor motor, Map<ArmValue, Double> given, DeviceName motorName, RaiseDirection direction) {
-        EnumMap<ArmValue, Double> values = new EnumMap<>(ArmValue.class);
-        for (ArmValue value : ArmValue.values()) {
-            Double asked = given.get(value);
-            Checked<Double> admitted = value.admits(asked == null ? value.byDefault() : asked);
-            if (admitted instanceof Checked.Rejected<Double> rejected) {
-                return Checked.rejected(rejected.rule());
-            }
-            values.put(value, admitted.orElse(value.byDefault()));
-        }
-        Arm arm = new Arm(motor, values, motorName, direction);
+        return MechanismValue.admitted(ArmValue.values(), given, new EnumMap<>(ArmValue.class))
+                .then(values -> checked(new Arm(motor, values, motorName, direction)));
+    }
+
+    private static Checked<Arm> checked(Arm arm) {
         double lower = arm.value(ArmValue.LOWER_STOP);
         double upper = arm.value(ArmValue.UPPER_STOP);
         double start = arm.value(ArmValue.START);

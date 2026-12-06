@@ -180,14 +180,14 @@ public class SimRigsTest {
 
     @Test
     public void aFileTheCoreRefusesIsListedNamingTheFileAndTheRuleAndCannotBeRunOn() {
-        store.with(RIGS.resolve("newer.json"), "{\"format\": 3, \"mechanisms\": []}".getBytes(StandardCharsets.UTF_8));
+        store.with(RIGS.resolve("newer.json"), "{\"format\": 4, \"mechanisms\": []}".getBytes(StandardCharsets.UTF_8));
         store.with(RIGS.resolve("notes.txt"), "not a rig".getBytes(StandardCharsets.UTF_8));
 
         JsonObject rig = json(rigs.listing()).getAsJsonArray("rigs").get(0).getAsJsonObject();
 
         assertEquals(List.of("newer"), named(json(rigs.listing())));
         String said = RIGS.resolve("newer.json")
-                + ": this rig is in format 3, newer than the 2 this simulator reads: pull develop";
+                + ": this rig is in format 4, newer than the 3 this simulator reads: pull develop";
         assertEquals(said, rig.get("refused").getAsString());
         assertEquals(said, ((Checked.Rejected<Rig>) rigs.rig("newer")).rule());
     }
@@ -284,5 +284,35 @@ public class SimRigsTest {
                         .getAsJsonObject()
                         .get("name")
                         .getAsString());
+    }
+
+    @Test
+    public void theListingSaysAServoHasNoMotorAndNoSwitchAndTurnsEitherWayItsTileDrawsIt() {
+        JsonArray kinds = json(rigs.listing()).getAsJsonArray("kinds");
+        JsonObject servo = kinds.get(3).getAsJsonObject();
+        JsonObject roller = kinds.get(2).getAsJsonObject();
+
+        assertEquals("servo", servo.get("kind").getAsString());
+        assertEquals(0, servo.getAsJsonArray("motors").size());
+        assertEquals(0, servo.getAsJsonArray("switches").size());
+        assertEquals(
+                "slew_s_per_60deg",
+                servo.getAsJsonArray("values")
+                        .get(0)
+                        .getAsJsonObject()
+                        .get("name")
+                        .getAsString());
+        assertEquals(
+                "counterclockwise",
+                servo.getAsJsonArray("directions")
+                        .get(0)
+                        .getAsJsonObject()
+                        .get("name")
+                        .getAsString());
+        assertEquals("roller", roller.get("kind").getAsString());
+        assertEquals(2, roller.getAsJsonArray("motors").size());
+        assertEquals(0, roller.getAsJsonArray("switches").size());
+        assertEquals(
+                "continuous_servo", kinds.get(4).getAsJsonObject().get("kind").getAsString());
     }
 }

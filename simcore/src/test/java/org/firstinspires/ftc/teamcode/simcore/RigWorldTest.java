@@ -292,4 +292,109 @@ public class RigWorldTest {
     public void theBatteryHoldsTwelveVoltsSteady() {
         assertEquals(12, RigWorld.BATTERY_VOLTS, 0);
     }
+
+    private static final DeviceName ROLLER = Valid.value(DeviceName.of("roller"));
+    private static final DeviceName WRIST = Valid.value(DeviceName.of("wrist"));
+    private static final DeviceName SPINNER = Valid.value(DeviceName.of("spinner"));
+
+    private static Rig aRollerAServoAndASpinner() {
+        Roller roller = Valid.value(Roller.of(RevMotor.HD_HEX, Map.of(), ROLLER, TurnDirection.COUNTERCLOCKWISE));
+        PositionServo wrist = Valid.value(PositionServo.of(Map.of(), WRIST, TurnDirection.COUNTERCLOCKWISE));
+        ContinuousServo spinner = Valid.value(ContinuousServo.of(Map.of(), SPINNER, TurnDirection.COUNTERCLOCKWISE));
+        return Valid.value(Rig.of(List.of(
+                new Rig.RollerMechanism(Valid.value(MechanismName.of("roller")), roller),
+                new Rig.ServoMechanism(Valid.value(MechanismName.of("wrist")), wrist),
+                new Rig.ContinuousServoMechanism(Valid.value(MechanismName.of("spinner")), spinner))));
+    }
+
+    private static Map<DeviceName, RigWorld.Asked> rollerPowered(double power) {
+        Map<DeviceName, RigWorld.Asked> asked = new HashMap<>();
+        asked.put(
+                ROLLER,
+                new RigWorld.Asked(
+                        new HubPort.Wrote(
+                                MotorType.ULTRAPLANETARY_HD_HEX,
+                                Sense.FORWARD,
+                                RunMode.RUN_WITHOUT_ENCODER,
+                                new Written.Powered(power),
+                                new HubPort.Target(0, TargetTolerance.sdkDefault())),
+                        ZeroPower.BRAKE));
+        return asked;
+    }
+
+    private static Map<DeviceName, ServoSignal> pulses(double wrist, double spinner) {
+        Map<DeviceName, ServoSignal> pulses = new HashMap<>();
+        pulses.put(WRIST, Valid.value(ServoPort.unwritten().pulsed(wrist)).signal());
+        pulses.put(SPINNER, Valid.value(ServoPort.unwritten().pulsed(spinner)).signal());
+        return pulses;
+    }
+
+    private static RigWorld run(
+            RigWorld world,
+            Map<DeviceName, RigWorld.Asked> asked,
+            Map<DeviceName, ServoSignal> pulses,
+            double seconds) {
+        RigWorld now = world;
+        for (int loop = 0; loop < Math.round(seconds / LOOP.value()); loop++) {
+            now = Valid.value(now.step(asked, pulses, LOOP));
+        }
+        return now;
+    }
+
+    @Test
+    public void aRollerAtFullPowerSpinsUpToItsFreeSpeedThroughItsGearAsItsCurrentFalls() {
+        RigWorld world = RigWorld.of(aRollerAServoAndASpinner());
+
+        RigWorld.RollerReading early =
+                run(world, rollerPowered(1), Map.of(), 0.1).rollers().get(0);
+        RigWorld.RollerReading settled =
+                run(world, rollerPowered(1), Map.of(), 2).rollers().get(0);
+
+        assertEquals("roller", early.name().name());
+        assertEquals(ROLLER, early.motor());
+        assertEquals(1, early.power(), 0);
+        assertTrue(early.rpm() + " rpm", early.rpm() > 500 && early.rpm() < 700);
+        assertTrue(early.amps() + " A", early.amps() > 3 && early.amps() < 5);
+        assertEquals(1200, settled.rpm(), 0.1);
+        assertTrue(settled.amps() + " A", settled.amps() < 0.01);
+        assertEquals(
+                2800,
+                run(world, rollerPowered(1), Map.of(), 2)
+                        .reports(rollerPowered(1))
+                        .get(ROLLER)
+                        .encoder()
+                        .velocity(),
+                1);
+    }
+
+    @Test
+    public void aServoSlewsToThePulseItHearsAndAContinuousServoTurnsAtTheShareOfFullSpeedItsPulseAsks() {
+        RigWorld world = RigWorld.of(aRollerAServoAndASpinner());
+
+        RigWorld slewing = run(world, Map.of(), pulses(2500, 2400), 0.1);
+        RigWorld settled = run(world, Map.of(), pulses(2500, 2400), 1);
+
+        RigWorld.ServoReading wrist = slewing.servos().get(0);
+        assertEquals("wrist", wrist.name().name());
+        assertEquals(WRIST, wrist.servo());
+        assertEquals(135, wrist.commandedDegrees(), 1e-9);
+        assertEquals(60 / 0.168 * 0.1, wrist.degrees(), 1e-6);
+        assertEquals(135, settled.servos().get(0).degrees(), 1e-9);
+        RigWorld.ContinuousServoReading spinner = settled.continuousServos().get(0);
+        assertEquals("spinner", spinner.name().name());
+        assertEquals(SPINNER, spinner.servo());
+        assertEquals(2400, spinner.pulse(), 0);
+        assertEquals(54, spinner.rpm(), 1e-9);
+    }
+
+    @Test
+    public void aServoHearingNothingHoldsItsStartAndAContinuousServoStandsStill() {
+        RigWorld still = run(RigWorld.of(aRollerAServoAndASpinner()), Map.of(), Map.of(), 1);
+
+        assertEquals(0, still.servos().get(0).degrees(), 0);
+        assertEquals(0, still.continuousServos().get(0).rpm(), 0);
+        assertEquals(0, still.continuousServos().get(0).pulse(), 0);
+        assertEquals(0, still.rollers().get(0).rpm(), 0);
+        assertEquals(0, still.rollers().get(0).power(), 0);
+    }
 }

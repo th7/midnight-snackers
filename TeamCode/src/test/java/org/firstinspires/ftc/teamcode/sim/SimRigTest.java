@@ -6,8 +6,10 @@ import static org.junit.Assert.assertTrue;
 
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.exception.TargetPositionNotSetException;
+import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.TouchSensor;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
@@ -395,5 +397,84 @@ public class SimRigTest {
         assertTrue(opMode.volts.stream().allMatch(volts -> volts == 12));
         assertEquals(0.02, ticks.get(1).seconds - ticks.get(0).seconds, 1e-12);
         assertEquals(1.0, ticks.get(ticks.size() - 1).seconds, 1e-9);
+    }
+
+    private static final String A_ROLLER_A_WRIST_AND_A_SPINNER = "{\"format\":3,\"mechanisms\":["
+            + "{\"kind\":\"roller\",\"name\":\"roller\",\"motor\":\"REV HD Hex (bare)\",\"motor_name\":\"roller\","
+            + "\"direction\":\"counterclockwise\",\"gear_ratio\":5,\"mass_kg\":0.5,\"radius_m\":0.05},"
+            + "{\"kind\":\"servo\",\"name\":\"wrist\",\"servo_name\":\"wrist\",\"direction\":\"counterclockwise\","
+            + "\"slew_s_per_60deg\":0.2,\"start_deg\":-90},"
+            + "{\"kind\":\"continuous_servo\",\"name\":\"spinner\",\"servo_name\":\"spinner\","
+            + "\"direction\":\"counterclockwise\",\"full_speed_rpm\":100}]}";
+
+    static Rig aRollerAWristAndASpinner() {
+        return Valid.value(SimRigs.read(A_ROLLER_A_WRIST_AND_A_SPINNER));
+    }
+
+    static final class SpinsSlewsAndTurns extends OpMode {
+        DcMotorEx roller;
+        Servo wrist;
+        CRServo spinner;
+
+        @Override
+        public void init() {
+            roller = hardwareMap.get(DcMotorEx.class, "roller");
+            wrist = hardwareMap.get(Servo.class, "wrist");
+            spinner = hardwareMap.crservo.get("spinner");
+            spinner.setDirection(DcMotorSimple.Direction.FORWARD);
+        }
+
+        @Override
+        public void loop() {
+            roller.setPower(1);
+            wrist.setPosition(0.5);
+            spinner.setPower(1);
+        }
+    }
+
+    private static SimRecording.Where.OnARig onARig(SimRecording.Tick tick) {
+        return (SimRecording.Where.OnARig) tick.where;
+    }
+
+    @Test
+    public void aRollerAtPowerOneSpinsUpToTheSpeedItsMotorRatioAndSupplyAllowAsItsCurrentFalls() {
+        List<SimRecording.Tick> ticks = run(aRollerAWristAndASpinner(), new SpinsSlewsAndTurns(), 2);
+
+        RigWorld.RollerReading early = onARig(ticks.get(3)).readings().rollers().get(0);
+        RigWorld.RollerReading later =
+                onARig(ticks.get(10)).readings().rollers().get(0);
+        RigWorld.RollerReading last =
+                onARig(ticks.get(ticks.size() - 1)).readings().rollers().get(0);
+        assertEquals(1, last.power(), 0);
+        assertTrue(early.rpm() + " then " + later.rpm(), early.rpm() > 0 && early.rpm() < later.rpm());
+        assertTrue(early.amps() + " then " + later.amps(), early.amps() > later.amps());
+        assertEquals(1200, last.rpm(), 0.5);
+        assertTrue(last.amps() + " A", last.amps() < 0.01);
+        assertTrue(said.toString(), said.isEmpty());
+    }
+
+    @Test
+    public void aServoSetToPositionOneHalfSlewsItsHornLevelAtTheRigsRate() {
+        List<SimRecording.Tick> ticks = run(aRollerAWristAndASpinner(), new SpinsSlewsAndTurns(), 1);
+
+        RigWorld.ServoReading slewing =
+                onARig(ticks.get(11)).readings().servos().get(0);
+        RigWorld.ServoReading last =
+                onARig(ticks.get(ticks.size() - 1)).readings().servos().get(0);
+        assertEquals(0, slewing.commandedDegrees(), 1e-9);
+        assertEquals(-90 + 300 * 0.2, slewing.degrees(), 6);
+        assertEquals(0, last.degrees(), 1e-9);
+    }
+
+    @Test
+    public void aContinuousServoAtPowerOneForwardTurnsAtNineTenthsOfItsFullSpeedAsTheSdksPulseOf2400Gives() {
+        List<SimRecording.Tick> ticks = run(aRollerAWristAndASpinner(), new SpinsSlewsAndTurns(), 1);
+
+        RigWorld.ContinuousServoReading last = onARig(ticks.get(ticks.size() - 1))
+                .readings()
+                .continuousServos()
+                .get(0);
+        assertEquals(2400, last.pulse(), 0);
+        assertEquals(90, last.rpm(), 1e-9);
     }
 }

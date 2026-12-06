@@ -36,15 +36,42 @@ public final class RigWorld {
 
     public record SwitchReading(DeviceName name, MechanismName mechanism, HardStop at, boolean pressed) {}
 
-    public record Readings(List<ArmReading> arms, List<LiftReading> lifts, List<SwitchReading> switches) {
+    public record RollerReading(
+            MechanismName name,
+            DeviceName motor,
+            double degrees,
+            double rpm,
+            double power,
+            double amps,
+            boolean busy) {}
+
+    public record ServoReading(MechanismName name, DeviceName servo, double commandedDegrees, double degrees) {}
+
+    public record ContinuousServoReading(
+            MechanismName name, DeviceName servo, double pulse, double rpm, double degrees) {}
+
+    public record Readings(
+            List<ArmReading> arms,
+            List<LiftReading> lifts,
+            List<SwitchReading> switches,
+            List<RollerReading> rollers,
+            List<ServoReading> servos,
+            List<ContinuousServoReading> continuousServos) {
         public Readings {
             arms = List.copyOf(arms);
             lifts = List.copyOf(lifts);
             switches = List.copyOf(switches);
+            rollers = List.copyOf(rollers);
+            servos = List.copyOf(servos);
+            continuousServos = List.copyOf(continuousServos);
+        }
+
+        public Readings(List<ArmReading> arms, List<LiftReading> lifts, List<SwitchReading> switches) {
+            this(arms, lifts, switches, List.of(), List.of(), List.of());
         }
     }
 
-    private sealed interface Body permits ArmBody, LiftBody {
+    private sealed interface Body permits ArmBody, LiftBody, RollerBody {
         Rig.Motor motor();
 
         Count count();
@@ -87,6 +114,54 @@ public final class RigWorld {
         public Moved step(MotorDrive drive, Seconds dt) {
             Lift.Stepped stepped = lift.step(state, drive, dt);
             return new Moved(new LiftBody(lift, stepped.state()), stepped.amps(), stepped.stop());
+        }
+    }
+
+    private record RollerBody(Roller roller, Roller.State state) implements Body {
+        @Override
+        public Rig.Motor motor() {
+            return new Rig.Motor(roller.motorName(), roller.motor());
+        }
+
+        @Override
+        public Count count() {
+            return roller.count(state);
+        }
+
+        @Override
+        public Moved step(MotorDrive drive, Seconds dt) {
+            Roller.Stepped stepped = roller.step(state, drive, dt);
+            return new Moved(new RollerBody(roller, stepped.state()), stepped.amps(), HardStop.NONE);
+        }
+    }
+
+    private sealed interface Servoed permits Positioned, Continuous {
+        DeviceName servo();
+
+        Servoed step(ServoSignal signal, Seconds dt);
+    }
+
+    private record Positioned(Rig.ServoMechanism mechanism, PositionServo.State state) implements Servoed {
+        @Override
+        public DeviceName servo() {
+            return mechanism.servo().servoName();
+        }
+
+        @Override
+        public Servoed step(ServoSignal signal, Seconds dt) {
+            return new Positioned(mechanism, mechanism.servo().step(state, signal, dt));
+        }
+    }
+
+    private record Continuous(Rig.ContinuousServoMechanism mechanism, ContinuousServo.State state) implements Servoed {
+        @Override
+        public DeviceName servo() {
+            return mechanism.servo().servoName();
+        }
+
+        @Override
+        public Servoed step(ServoSignal signal, Seconds dt) {
+            return new Continuous(mechanism, mechanism.servo().step(state, signal, dt));
         }
     }
 
@@ -151,13 +226,16 @@ public final class RigWorld {
     }
 
     private final List<Moving> moving;
+    private final List<Servoed> servoed;
 
-    private RigWorld(List<Moving> moving) {
+    private RigWorld(List<Moving> moving, List<Servoed> servoed) {
         this.moving = moving;
+        this.servoed = servoed;
     }
 
     public static RigWorld of(Rig rig) {
         List<Moving> moving = new ArrayList<>();
+        List<Servoed> servoed = new ArrayList<>();
         for (Rig.Mechanism mechanism : rig.mechanisms()) {
             if (mechanism instanceof Rig.ArmMechanism arm) {
                 Arm.State start = arm.arm().start();
@@ -179,19 +257,40 @@ public final class RigWorld {
                         0,
                         lift.lift().stopAt(start),
                         false));
+            } else if (mechanism instanceof Rig.RollerMechanism roller) {
+                moving.add(new Moving(
+                        roller,
+                        new RollerBody(roller.roller(), roller.roller().start()),
+                        HubPort.State.fresh(),
+                        Power.none(),
+                        0,
+                        HardStop.NONE,
+                        false));
+            } else if (mechanism instanceof Rig.ServoMechanism servo) {
+                servoed.add(new Positioned(servo, servo.servo().start()));
+            } else if (mechanism instanceof Rig.ContinuousServoMechanism servo) {
+                servoed.add(new Continuous(servo, servo.servo().start()));
             }
         }
-        return new RigWorld(List.copyOf(moving));
+        return new RigWorld(List.copyOf(moving), List.copyOf(servoed));
     }
 
     public Checked<RigWorld> step(Map<DeviceName, Asked> asked, Seconds dt) {
+        return step(asked, new HashMap<>(), dt);
+    }
+
+    public Checked<RigWorld> step(Map<DeviceName, Asked> asked, Map<DeviceName, ServoSignal> heard, Seconds dt) {
         int steps = Axis.substeps(dt, LONGEST_PORT_STEP_SECONDS, MOST_PORT_STEPS);
         Seconds each = dt.dividedInto(steps);
         Checked<List<Moving>> now = Checked.ok(moving);
         for (int step = 0; step < steps; step++) {
             now = now.then(before -> stepped(before, asked, each));
         }
-        return now.map(RigWorld::new);
+        List<Servoed> turned = new ArrayList<>();
+        for (Servoed one : servoed) {
+            turned.add(one.step(heard.getOrDefault(one.servo(), ServoSignal.none()), dt));
+        }
+        return now.map(next -> new RigWorld(next, List.copyOf(turned)));
     }
 
     private static Checked<List<Moving>> stepped(List<Moving> before, Map<DeviceName, Asked> asked, Seconds dt) {
@@ -221,7 +320,53 @@ public final class RigWorld {
     }
 
     public Readings readings() {
-        return new Readings(arms(), lifts(), switches());
+        return new Readings(arms(), lifts(), switches(), rollers(), servos(), continuousServos());
+    }
+
+    public List<RollerReading> rollers() {
+        List<RollerReading> readings = new ArrayList<>();
+        for (Moving one : moving) {
+            if (one.body() instanceof RollerBody roller) {
+                readings.add(new RollerReading(
+                        one.mechanism().name(),
+                        roller.roller().motorName(),
+                        roller.state().degrees(),
+                        roller.state().rpm(),
+                        one.applied().value(),
+                        one.amps(),
+                        one.busy()));
+            }
+        }
+        return readings;
+    }
+
+    public List<ServoReading> servos() {
+        List<ServoReading> readings = new ArrayList<>();
+        for (Servoed one : servoed) {
+            if (one instanceof Positioned servo) {
+                readings.add(new ServoReading(
+                        servo.mechanism().name(),
+                        servo.servo(),
+                        servo.state().commandedDegrees(),
+                        servo.state().degrees()));
+            }
+        }
+        return readings;
+    }
+
+    public List<ContinuousServoReading> continuousServos() {
+        List<ContinuousServoReading> readings = new ArrayList<>();
+        for (Servoed one : servoed) {
+            if (one instanceof Continuous servo) {
+                readings.add(new ContinuousServoReading(
+                        servo.mechanism().name(),
+                        servo.servo(),
+                        servo.state().pulse(),
+                        servo.state().rpm(),
+                        servo.state().degrees()));
+            }
+        }
+        return readings;
     }
 
     public List<ArmReading> arms() {
