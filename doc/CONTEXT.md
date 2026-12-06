@@ -863,7 +863,11 @@ for since the tick before, with no pose. A child below 15 is refused a run on a
 rig by name, with the fix, and still runs on the field. From version 16 each tick
 also carries every lift's height, velocity, power, current and stop and whether
 each **limit switch** is pressed, and a child below 16 is refused a rig holding a
-lift or a limit switch, with the fix. Only the bench and its child speak this protocol: the browser's page
+lift or a limit switch, with the fix. From version 17 each tick also carries
+every roller's angle, speed, power, current and whether its motor is busy, every
+positional servo's commanded and actual angle, and every continuous servo's pulse,
+speed and angle, and a child below 17 is refused a rig holding a roller or a
+servo, with the fix. Only the bench and its child speak this protocol: the browser's page
 is reloaded when it changes, so it is never versioned. A tick's
 line is also the form the replay page reads, so a run the bench knows
 only by its lines is the same page the child wrote from its own
@@ -2201,7 +2205,8 @@ not a rig's.
 **Mechanism kind** — What a rig's mechanism is built from: a mecanum or tank
 drivetrain, an arm, a lift, a roller, a positional servo or a continuous servo,
 each with the sensors it may carry.
-The bench offers the **arm** and the **lift** so far.
+The bench offers the **arm**, the **lift**, the **roller**, the **positional
+servo** and the **continuous servo** so far.
 
 **Arm** — A **mechanism kind**: a rigid arm on a pivot, turned through a gear
 ratio by one REV motor, the HD Hex bare or the Core Hex, modeled from REV's
@@ -2225,6 +2230,29 @@ held at no power it sinks to its lower stop, slowly with the motor braking and
 freely with it floating. Its encoder counts the spool's turns as the SDK type of
 its motor counts the shaft. Classes: `Lift`, `LiftValue`, `Axis`.
 
+**Roller** — A **mechanism kind**: a solid disc with no stops, spun through a
+gear ratio by one REV motor, the HD Hex bare or the Core Hex. Its values are the
+motor, the gear ratio, the disc's mass and radius, the name the motor is
+configured under, and which way positive power turns it, counterclockwise or
+clockwise as its tile draws it, with the motor's direction left forward. At full
+power it spins up to the speed its motor, ratio and supply allow, its current
+falling from the motor's as it does, and its encoder counts the motor shaft as on
+an arm. Classes: `Roller`, `RollerValue`, `TurnDirection`, `Axis`.
+
+**Positional servo** — A **mechanism kind**: a REV Smart Robot Servo in
+angular mode, configured under its own name and read by the code as the SDK's
+`Servo`. A pulse from 500 to 2500 µs asks for −135° to +135°, 1500 µs being 0°,
+and its horn slews there at its rate. Its values are its slew in seconds per 60°,
+its start angle, and which way a longer pulse turns it. With no pulse it holds
+where it is. Classes: `PositionServo`, `PositionServoValue`, `Ramp`.
+
+**Continuous servo** — A **mechanism kind**: a REV Smart Robot Servo in
+continuous mode, configured under its own name and read by the code as the SDK's
+`CRServo`. 1500 µs is still and 2500 µs its full speed, so power 1 FORWARD, which
+the SDK writes as 2400 µs, turns it at nine tenths of full speed. Its values are
+its full speed in rpm and which way a longer pulse turns it. Classes:
+`ContinuousServo`, `ContinuousServoValue`, `Spinner`.
+
 **Limit switch** — A REV Touch Sensor an **arm** or a **lift** may carry at
 either stop, configured under its own name and read through the SDK's
 `TouchSensor`: `isPressed()` is true while its mechanism is at that stop and
@@ -2237,8 +2265,15 @@ commit with the code it tries: `{"format": 2, "mechanisms": [{"kind": "arm",
 "lift", "name", "motor", "motor_name", "direction", "gear_ratio",
 "spool_diameter_m", "mass_kg", "lower_stop_m", "upper_stop_m", "start_m"}]}`,
 either kind with an optional `"lower_switch"` and `"upper_switch"` naming its
-**limit switches**. A rig of arms alone with no switch is written in format 1,
-which builds before the lift read, and any other in format 2. A file in a format
+**limit switches**, and from format 3 `{"kind": "roller", "name", "motor",
+"motor_name", "direction", "gear_ratio", "mass_kg", "radius_m"}`, `{"kind":
+"servo", "name", "servo_name", "direction", "slew_s_per_60deg", "start_deg"}` and
+`{"kind": "continuous_servo", "name", "servo_name", "direction",
+"full_speed_rpm"}`, each direction `"counterclockwise"` or `"clockwise"`. A rig is
+written in the lowest format that holds it: arms alone with no switch in format 1,
+which builds before the lift read, one with a lift or a switch and nothing newer in
+format 2, which builds before the roller and servos read, and one with a roller or
+a servo in format 3. A file in a format
 newer than this build reads is refused, naming its format, and is listed as one
 that cannot be read; every value is checked against its range as
 the file is read, so a rig the core holds is always one it can run. Its name is
@@ -2262,7 +2297,9 @@ Classes: `SimRigs`; `tools/browser/rig.mjs`, `tools/browser/rig-run.mjs`.
 the field: no noise, a steady 12 V battery and a twenty-millisecond loop, each
 arm's and lift's motor written and read through its hub port as on the robot,
 `RUN_TO_POSITION` included, which the **hub** runs on a rig and refuses on
-Reginald, and each **limit switch** read as a touch sensor in the hardware map. It is no
+Reginald, and each **limit switch** read as a touch sensor, each roller's motor as an arm's,
+each **positional servo** as a `Servo` and each **continuous servo** as a
+`CRServo` in the hardware map, heard by the pulse the SDK writes. It is no
 match, so it has no period, and goes on until the op mode ends or Stop. Classes:
 `SimRig`, `RigWorld`, `SimWorld`.
 
@@ -2273,9 +2310,13 @@ name, and listed on the **rig run page**.
 
 **Rig run page** — The page of a **run on a rig**, live and as written: each arm
 and each lift drawn from the side between its stops, the lift's carriage on its
-travel, with each **limit switch** marked on its tile and lit while pressed;
-plots over the run of the chosen mechanism's angle and angular velocity, or
+travel, with each **limit switch** marked on its tile and lit while pressed; each
+roller and continuous servo drawn face on as a disc with a marker turning, and each
+positional servo as a horn at its angle on its travel, a dashed line at the angle
+asked; plots over the run of the chosen mechanism's angle and angular velocity, or
 height and velocity, its power, current, whether it is at a stop and whether its
-motor is busy, and of each of its switches pressed or open; a time to scrub and
+motor is busy, and of each of its switches pressed or open; a roller's speed,
+power, current and busy; a positional servo's commanded and actual angle; a
+continuous servo's pulse and speed; a time to scrub and
 play; and the **idle devices**. It reads the same **source** as the replay page, and a
 run on a rig is shown on it rather than on the field. File: `rig-run.html`.

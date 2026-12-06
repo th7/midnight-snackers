@@ -54,6 +54,10 @@
   .tile.at-stop .carriage { fill: var(--atstop); }
   .tile .switch { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; }
   .tile .switch.pressed { fill: var(--accent); stroke: var(--accent); }
+  .tile .disc { fill: var(--travel); stroke: var(--stopline); stroke-width: 2; }
+  .tile .marker { stroke: var(--arm); stroke-width: 5; stroke-linecap: round; }
+  .tile .horn { stroke: var(--arm); stroke-width: 9; stroke-linecap: round; }
+  .tile .commanded { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
   .controls { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
   button, select { font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
   button:hover, select:hover { border-color: var(--ink); }
@@ -86,7 +90,7 @@
     <p class="sub" id="outcome" role="status" aria-live="polite"></p>
   </header>
   <section aria-labelledby="tile-heading">
-    <h2 id="tile-heading">The rig from the side</h2>
+    <h2 id="tile-heading">The rig</h2>
     <div id="rig-tile"></div>
     <div class="controls">
       <button type="button" id="play">Play</button>
@@ -117,28 +121,51 @@
   const rec = JSON.parse(document.getElementById('recording').textContent);
   const ticks = rec.ticks;
   const mechanisms = (rec.rig && rec.rig.file && rec.rig.file.mechanisms) || [];
+  const POWER = { key: 'power', label: 'Power', unit: '', digits: 2 };
+  const CURRENT = { key: 'amps', label: 'Current', unit: 'A', digits: 2 };
+  const AT_A_STOP = { key: 'stop', label: 'At a stop', unit: '' };
+  const BUSY = { key: 'busy', label: 'Busy', unit: '' };
   const KINDS = {
     arm: {
       readings: 'arms',
+      tile: armTile,
       plots: [
         { key: 'deg', label: 'Angle', unit: '°', digits: 1 },
-        { key: 'degPerS', label: 'Angular velocity', unit: '°/s', digits: 1 }
+        { key: 'degPerS', label: 'Angular velocity', unit: '°/s', digits: 1 },
+        POWER, CURRENT, AT_A_STOP, BUSY
       ]
     },
     lift: {
       readings: 'lifts',
+      tile: liftTile,
       plots: [
         { key: 'm', label: 'Height', unit: 'm', digits: 3 },
-        { key: 'mPerS', label: 'Velocity', unit: 'm/s', digits: 3 }
+        { key: 'mPerS', label: 'Velocity', unit: 'm/s', digits: 3 },
+        POWER, CURRENT, AT_A_STOP, BUSY
+      ]
+    },
+    roller: {
+      readings: 'rollers',
+      tile: rollerTile,
+      plots: [{ key: 'rpm', label: 'Speed', unit: 'rpm', digits: 1 }, POWER, CURRENT, BUSY]
+    },
+    servo: {
+      readings: 'servos',
+      tile: servoTile,
+      plots: [
+        { key: 'commandedDeg', label: 'Commanded angle', unit: '°', digits: 1 },
+        { key: 'deg', label: 'Angle', unit: '°', digits: 1 }
+      ]
+    },
+    continuous_servo: {
+      readings: 'crservos',
+      tile: continuousServoTile,
+      plots: [
+        { key: 'us', label: 'Pulse', unit: 'µs', digits: 0 },
+        { key: 'rpm', label: 'Speed', unit: 'rpm', digits: 1 }
       ]
     }
   };
-  const SHARED_PLOTS = [
-    { key: 'power', label: 'Power', unit: '', digits: 2 },
-    { key: 'amps', label: 'Current', unit: 'A', digits: 2 },
-    { key: 'stop', label: 'At a stop', unit: '' },
-    { key: 'busy', label: 'Busy', unit: '' }
-  ];
   const STOP_LEVEL = { lower: -1, none: 0, upper: 1 };
   const SVG = 'http://www.w3.org/2000/svg';
   const counted = {};
@@ -300,8 +327,84 @@
     return { figure, caption, marks, draw };
   }
 
+  const TURN_R = 60;
+  const turnedTo = (deg, r) => [-r * Math.sin(deg * Math.PI / 180), -r * Math.cos(deg * Math.PI / 180)];
+
+  function turnFigure(kind, name, what) {
+    const figure = document.createElement('figure');
+    figure.className = 'tile';
+    figure.style.margin = '0';
+    figure.dataset[kind] = name;
+    const svg = svgOf('svg', { viewBox: '-110 -80 220 160', role: 'img', 'aria-label': what + ' ' + name + ' seen face on' }, figure);
+    const caption = document.createElement('figcaption');
+    caption.className = 'sub mono';
+    figure.appendChild(caption);
+    return { figure, svg, caption };
+  }
+
+  function pointAt(line, deg, r) {
+    const [x, y] = turnedTo(deg, r);
+    line.setAttribute('x2', x.toFixed(2));
+    line.setAttribute('y2', y.toFixed(2));
+  }
+
+  function spunDisc(kind, name, what, say) {
+    const { figure, svg, caption } = turnFigure(kind, name, what);
+    svgOf('circle', { class: 'disc', r: TURN_R, cx: 0, cy: 0 }, svg);
+    const marker = svgOf('line', { class: 'marker', x1: 0, y1: 0, x2: 0, y2: -TURN_R + 6 }, svg);
+    marker.dataset.points = 'marker';
+    svgOf('circle', { class: 'pivot', r: 5, cx: 0, cy: 0 }, svg);
+    const draw = (reading) => {
+      const deg = reading ? reading.deg : 0;
+      pointAt(marker, deg, TURN_R - 6);
+      figure.dataset.deg = String(deg);
+      return say(reading);
+    };
+    return { figure, caption, marks: [], draw };
+  }
+
+  function rollerTile(mover) {
+    const roller = mover.spec;
+    return spunDisc('roller', roller.name, 'roller',
+      (reading) => roller.name + ': ' + fixed(reading ? reading.rpm : 0, 1) + ' rpm');
+  }
+
+  function continuousServoTile(mover) {
+    const servo = mover.spec;
+    return spunDisc('crservo', servo.name, 'continuous servo',
+      (reading) => servo.name + ': ' + fixed(reading ? reading.rpm : 0, 1) + ' rpm at ' + fixed(reading ? reading.us : 0, 0) + ' µs');
+  }
+
+  function servoTile(mover) {
+    const servo = mover.spec;
+    const { figure, svg, caption } = turnFigure('servo', servo.name, 'servo');
+    const LOW = -135, HIGH = 135;
+    const [lx, ly] = turnedTo(LOW, TURN_R), [hx, hy] = turnedTo(HIGH, TURN_R);
+    svgOf('path', { class: 'travel', d: `M0 0 L${lx} ${ly} A${TURN_R} ${TURN_R} 0 1 0 ${hx} ${hy} Z` }, svg);
+    svgOf('line', { class: 'stopline', x1: 0, y1: 0, x2: lx, y2: ly }, svg);
+    svgOf('line', { class: 'stopline', x1: 0, y1: 0, x2: hx, y2: hy }, svg);
+    const lowLabel = svgOf('text', { class: 'label', x: turnedTo(LOW, TURN_R + 6)[0], y: turnedTo(LOW, TURN_R + 6)[1] + 8, 'text-anchor': 'start' }, svg);
+    lowLabel.textContent = LOW + '°';
+    const highLabel = svgOf('text', { class: 'label', x: turnedTo(HIGH, TURN_R + 6)[0], y: turnedTo(HIGH, TURN_R + 6)[1] + 8, 'text-anchor': 'end' }, svg);
+    highLabel.textContent = HIGH + '°';
+    const commanded = svgOf('line', { class: 'commanded', x1: 0, y1: 0, x2: 0, y2: -TURN_R }, svg);
+    const horn = svgOf('line', { class: 'horn', x1: 0, y1: 0, x2: 0, y2: -TURN_R * 0.8 }, svg);
+    horn.dataset.points = 'horn';
+    svgOf('circle', { class: 'pivot', r: 6, cx: 0, cy: 0 }, svg);
+    const draw = (reading) => {
+      const deg = reading ? reading.deg : servo.start_deg;
+      const toward = reading ? reading.commandedDeg : servo.start_deg;
+      pointAt(horn, deg, TURN_R * 0.8);
+      pointAt(commanded, toward, TURN_R);
+      figure.dataset.deg = String(deg);
+      figure.dataset.commanded = String(toward);
+      return servo.name + ': ' + fixed(deg, 1) + '° toward ' + fixed(toward, 1) + '°';
+    };
+    return { figure, caption, marks: [], draw };
+  }
+
   const tiles = movers.map((mover) => {
-    const tile = mover.spec.kind === 'lift' ? liftTile(mover) : armTile(mover);
+    const tile = mover.kind.tile(mover);
     el('rig-tile').appendChild(tile.figure);
     return { ...tile, mover };
   });
@@ -348,7 +451,7 @@
     readouts = [{ key: 'step', value: readoutRow('step', 'Step') }];
     plots = [];
     if (!mover) return;
-    for (const plot of mover.kind.plots.concat(SHARED_PLOTS)) {
+    for (const plot of mover.kind.plots) {
       readouts.push({ ...plot, value: readoutRow(plot.key, plot.key === 'stop' ? 'At a stop' : plot.label) });
       plots.push(plotBox(plot));
     }
@@ -431,9 +534,9 @@
     tiles.forEach((tile) => {
       const reading = readingAt(index, tile.mover);
       const said = tile.draw(reading);
-      const stopped = reading && reading.stop !== 'none';
+      const stopped = reading && reading.stop && reading.stop !== 'none';
       tile.figure.classList.toggle('at-stop', Boolean(stopped));
-      tile.figure.dataset.stop = reading ? reading.stop : '';
+      tile.figure.dataset.stop = (reading && reading.stop) || '';
       for (const { name, mark } of tile.marks) {
         const pressed = Boolean((switchAt(index, name) || {}).pressed);
         mark.classList.toggle('pressed', pressed);

@@ -104,6 +104,10 @@ function serve() {
       served200(response, ANSWERED.lowered);
       return;
     }
+    if (asking === 'GET /replays/spun') {
+      served200(response, ANSWERED.spun);
+      return;
+    }
     if (asking === 'GET /replays/to-position') {
       served200(response, ANSWERED.toPosition);
       return;
@@ -305,8 +309,75 @@ async function theReplayShowsAnArmRunToAPositionBusyUntilItSettlesThere(browser,
   return threw;
 }
 
+const turnTile = (frame, kind, name) => frame.locator(`#rig-tile figure[data-${kind}="${name}"]`).evaluate((tile) => {
+  const pointer = tile.querySelector('[data-points]');
+  return {
+    deg: Number(tile.dataset.deg),
+    commanded: Number(tile.dataset.commanded),
+    x: pointer ? Number(pointer.getAttribute('x2')) : NaN,
+    y: pointer ? Number(pointer.getAttribute('y2')) : NaN,
+    caption: tile.querySelector('figcaption').textContent
+  };
+}).catch(() => ({ deg: NaN, commanded: NaN, x: NaN, y: NaN, caption: `no ${kind} tile ${name}` }));
+
+async function plotted(page, plots, count, whose) {
+  for (const plot of plots) {
+    const points = await page.locator(`[data-plot="${plot}"] polyline`).evaluate(
+      (line) => line.getAttribute('points').trim().split(/\s+/).length).catch(() => 0);
+    check(points >= count, `the ${whose}'s ${plot} plot draws ${points} points of ${count} ticks`);
+  }
+}
+
+async function theReplayShowsTheRollerSpinUpTheWristSlewLevelAndTheSpinnerTurn(browser, base) {
+  const { page, threw } = await opened(browser, base, '/replays/spun');
+  const ticks = ANSWERED.spun.ticks;
+  const last = ticks.length - 1;
+  await page.evaluate(() => window.rigRun.show(0));
+  const wristAtStart = await turnTile(page, 'servo', 'wrist');
+  check(wristAtStart.deg === -90 && wristAtStart.x > 0 && Math.abs(wristAtStart.y) < 1,
+        `the wrist begins at ${wristAtStart.deg}° with its horn toward (${wristAtStart.x}, ${wristAtStart.y}), not -90° pointing right`);
+  await page.evaluate(() => window.rigRun.show(10));
+  const wrist = await turnTile(page, 'servo', 'wrist');
+  check(wrist.deg === -30 && wrist.commanded === 0, `0.2 s in the wrist is at ${wrist.deg}° toward ${wrist.commanded}°, not -30° toward 0°`);
+  const roller = await turnTile(page, 'roller', 'roller');
+  check(roller.deg === ticks[10].rig.rollers[0].deg && roller.caption.includes('884.8 rpm'),
+        `0.2 s in the roller tile is at ${roller.deg}° saying "${roller.caption}"`);
+  const spinner = await turnTile(page, 'crservo', 'spinner');
+  check(spinner.deg === 108 && spinner.x < 0 && spinner.y > 0,
+        `0.2 s in the spinner is at ${spinner.deg}° with its marker toward (${spinner.x}, ${spinner.y}), not 108° down and to the left`);
+  await page.evaluate((i) => window.rigRun.show(i), last);
+  const level = await turnTile(page, 'servo', 'wrist');
+  check(level.deg === 0 && Math.abs(level.x) < 1 && level.y < 0,
+        `the wrist ends at ${level.deg}° with its horn toward (${level.x}, ${level.y}), not level at 0° pointing up`);
+  const picks = await page.locator('#mechanism-pick option').allTextContents();
+  check(picks.join('|') === 'roller|wrist|spinner', `the mechanisms offered are ${JSON.stringify(picks)}`);
+  const speed = await readout(page, 'rpm');
+  check(speed === '1200.0 rpm', `the roller ends turning ${speed}, not 1200.0 rpm`);
+  const amps = await readout(page, 'amps');
+  check(amps === '0.00 A', `the roller at speed draws ${amps}, not 0.00 A`);
+  await plotted(page, ['rpm', 'power', 'amps', 'busy'], ticks.length, 'roller');
+  check(await page.locator('[data-plot="stop"]').count() === 0, 'a roller, which has no stops, has a stop plot');
+  const falls = await page.locator('[data-plot="amps"] polyline').evaluate((line) => {
+    const ys = line.getAttribute('points').trim().split(/\s+/).map((point) => Number(point.split(',')[1]));
+    return Math.min(...ys) < ys[ys.length - 1];
+  }).catch(() => false);
+  check(falls, "the roller's current plot does not fall from its peak");
+  await page.locator('#mechanism-pick').selectOption({ label: 'wrist' });
+  const angle = await readout(page, 'deg');
+  const commanded = await readout(page, 'commandedDeg');
+  check(angle === '0.0 °' && commanded === '0.0 °', `the wrist ends reading ${angle} commanded ${commanded}`);
+  await plotted(page, ['commandedDeg', 'deg'], ticks.length, 'wrist');
+  await page.locator('#mechanism-pick').selectOption({ label: 'spinner' });
+  const pulse = await readout(page, 'us');
+  const turning = await readout(page, 'rpm');
+  check(pulse === '2400 µs' && turning === '90.0 rpm', `the spinner ends reading ${pulse} at ${turning}, not 2400 µs at 90.0 rpm`);
+  await plotted(page, ['us', 'rpm'], ticks.length, 'spinner');
+  await page.close();
+  return threw;
+}
+
 async function theRunPageFitsAPhone(browser, base) {
-  for (const at of ['/replays/raised', '/replays/lowered']) {
+  for (const at of ['/replays/raised', '/replays/lowered', '/replays/spun']) {
     const { page, threw } = await opened(browser, base, at, PHONE);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     check(wide <= 0, `on a phone ${at} scrolls ${wide}px sideways`);
@@ -330,6 +401,7 @@ async function main() {
     threw.push(...await theReplayShowsTheArmFallToItsLowerStopWithNoPower(browser, base));
     threw.push(...await theReplayShowsTheLiftLoweredUntilItsSwitchIsPressed(browser, base));
     threw.push(...await theReplayShowsAnArmRunToAPositionBusyUntilItSettlesThere(browser, base));
+    threw.push(...await theReplayShowsTheRollerSpinUpTheWristSlewLevelAndTheSpinnerTurn(browser, base));
     threw.push(...await theRunPageFitsAPhone(browser, base));
   } catch (stuck) {
     wrong.push(String((stuck && stuck.message) || stuck));
@@ -356,7 +428,9 @@ async function main() {
       + ' the replay shows the arm climb from its lower stop to its upper stop and its current climb to stall, plays,'
       + ' and shows an arm let go fall from 45° to its lower stop; it draws a lift lowered from 0.3 m until its switch'
       + ' liftDown, marked on the tile and plotted, reads pressed on its arrival at the lower stop; it shows an arm run to'
-      + ' 300 ticks busy until it settles there; and the run page fits a phone.');
+      + ' 300 ticks busy until it settles there; it draws a roller spinning up to 1200 rpm as its current falls, a wrist'
+      + ' slewing its horn from -90° to level at 0° and a spinner turning at 90 rpm on a 2400 µs pulse, each plotted;'
+      + ' and the run page fits a phone.');
 }
 
 await main();

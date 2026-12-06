@@ -55,6 +55,11 @@ public class SimRigRunPageTest {
                 Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.aLiftWithASwitchAtItsLowerStop());
     }
 
+    private static SimDriverStation.Placement.OnARig aRollerAWristAndASpinner() {
+        return new SimDriverStation.Placement.OnARig(
+                Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.aRollerAWristAndASpinner());
+    }
+
     private SimRecording ranOnARig(String name, OpMode opMode, SimDriverStation.Placement.OnARig placed) {
         SimRecording recording = new SimRecording(name, SimCatalog.TELEOP);
         SimRunner.record(
@@ -87,6 +92,8 @@ public class SimRigRunPageTest {
                 new SimRigTest.LowersTheLiftUntilItsSwitch(),
                 aLiftWithASwitchAtItsLowerStop());
         SimRecording toPosition = ranOnARig("Arm to 300", new ArmToThreeHundredTeleOp(), armTestStartingAt(-30));
+        SimRecording spun =
+                ranOnARig("Roller, wrist and spinner", new SimRigTest.SpinsSlewsAndTurns(), aRollerAWristAndASpinner());
         SimRecording starting = new SimRecording("Arm half up", SimCatalog.TELEOP);
         starting.madeOn(raised.madeOn());
         starting.onARig(armTestStartingAt(-30));
@@ -102,6 +109,7 @@ public class SimRigRunPageTest {
         answers.add("fell", recordingIn(SimReplayPage.written(fell)));
         answers.add("lowered", recordingIn(SimReplayPage.written(lowered)));
         answers.add("toPosition", recordingIn(SimReplayPage.written(toPosition)));
+        answers.add("spun", recordingIn(SimReplayPage.written(spun)));
         return new GsonBuilder().serializeNulls().create().toJson(answers);
     }
 
@@ -155,6 +163,21 @@ public class SimRigRunPageTest {
                 .getAsJsonArray("arms")
                 .get(0)
                 .getAsJsonObject();
+    }
+
+    @Test
+    public void theRollerWristAndSpinnerEndAtFullSpeedLevelAndNineTenthsOfFullSpeedInTheRunsPage() throws IOException {
+        JsonObject spun = lastRig(new Gson()
+                .fromJson(whatTheBenchAnswersTheRun(), JsonObject.class)
+                .getAsJsonObject("spun"));
+
+        JsonObject roller = spun.getAsJsonArray("rollers").get(0).getAsJsonObject();
+        JsonObject wrist = spun.getAsJsonArray("servos").get(0).getAsJsonObject();
+        JsonObject spinner = spun.getAsJsonArray("crservos").get(0).getAsJsonObject();
+        assertEquals(1200, roller.get("rpm").getAsDouble(), 0.5);
+        assertEquals(0, wrist.get("deg").getAsDouble(), 0);
+        assertEquals(2400, spinner.get("us").getAsDouble(), 0);
+        assertEquals(90, spinner.get("rpm").getAsDouble(), 0);
     }
 
     private static JsonObject lastArm(JsonObject recording) {
