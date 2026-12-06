@@ -876,7 +876,10 @@ the fix: pull `develop`, or put the mechanism back on physical values.
 From version 20 each tick also carries
 every drivetrain's pose, velocity and turn rate and each of its motors' power,
 current and whether it is busy, and a child below 20 is refused a rig holding a
-**drivetrain**, with the fix. Only the bench and its child speak this protocol: the browser's page
+**drivetrain**, with the fix. From version 21 a child runs a drivetrain on
+**fitted values**, and a child below 21 is refused a rig whose drivetrain runs on
+them, with the fix: pull `develop`, or put the drivetrain back on physical values.
+Only the bench and its child speak this protocol: the browser's page
 is reloaded when it changes, so it is never versioned. A tick's
 line is also the form the replay page reads, so a run the bench knows
 only by its lines is the same page the child wrote from its own
@@ -2302,7 +2305,7 @@ either stop, configured under its own name and read through the SDK's
 `TouchSensor`: `isPressed()` is true while its mechanism is at that stop and
 false everywhere else. Class: `LimitSwitches`.
 
-**Runs on** — What moves an **arm**, a **lift** or a **roller**: its
+**Runs on** — What moves an **arm**, a **lift**, a **roller** or a **drivetrain**: its
 **physical values**, its motor's sheet, gear ratio and mass, or **fitted
 values**, a kS in volts, a kV in volt-seconds per tick and a kA in volt-seconds
 squared per tick fitted to it at its motor's encoder, each with its range, the kV
@@ -2312,7 +2315,11 @@ stall current in the share of the supply left over the back-EMF; gravity and the
 hard stops stay physical, and the gear ratio, spool and pivot still turn ticks into
 its angle or height. Fitted values not given are Reginald's front flywheel's as
 built, 2.69 V, 0.004084 V·s/tick and 0.00386 V·s²/tick, and a **seed** strays them
-as it strays the physical ones. Drivetrain motors are not yet a rig's. Classes:
+as it strays the physical ones. A drivetrain on fitted values has one fit shared by
+every wheel motor, as Reginald's drive has one feedforward: each wheel's speed
+along the floor changes as the mean of its motors' fits gives, through the same
+**traction**, each motor drawing its current as a fitted arm's does, while the
+traction, the drivetrain's size, gear ratio and wheels stay physical. Classes:
 `RunsOn`, `FittedValue`, `Fitting`, `Spin`.
 
 **Rig file** — A rig kept in the checkout as `TeamCode/rigs/<name>.json`, to
@@ -2351,7 +2358,9 @@ direction `"drives_forward"` or `"drives_backward"`; either may add an IMU as
 "<place>_direction", "<place>_in_per_tick", "<place>_offset_m"`, `<place>` being
 `parallel` or `perpendicular` and its direction `"counts_up"` or
 `"counts_down"`, each group whole or not at all. A rig with a drivetrain is
-written in format 6. A file in a format
+written in format 6, and from format 7 a drivetrain on **fitted values** carries
+the same `runs_on` and three values as a fitted arm; one on its physical values
+carries none and is written in format 6. A file in a format
 newer than this build reads is refused, naming its format, and is listed as one
 that cannot be read; every value is checked against its range as
 the file is read, so a rig the core holds is always one it can run. Its name is
@@ -2363,8 +2372,9 @@ rigs under its output directory. Classes: `RigFile`, `RigName`, `Rig`,
 (`#rig`): it lists the **rig files**, creates, renames and deletes them (deleting
 only once asked), adds and removes mechanisms, and sets out each value with its
 label, unit and range, and under them the rig's **conditions** the same way.
-An arm, a lift or a roller offers what it **runs on**, and on fitted values sets out
-its kS, kV and kA beneath its other values; put back on physical values, they are
+An arm, a lift, a roller or a drivetrain offers what it **runs on**, and on fitted
+values sets out its kS, kV and kA beneath its other values, a drivetrain's one set
+shared by every wheel motor; put back on physical values, they are
 dropped from the file.
 A **drivetrain** sets out each motor's configured name and which way positive
 power drives its wheel, and offers each part it may have, a tank's second motors,

@@ -206,7 +206,7 @@ __GAMEPAD__
       .filter(([, name]) => name)
       .map(([stop, name]) => ({ name, stop }));
     const drives = kind === DRIVETRAIN;
-    const runsOn = !spec.motor || drives ? null : spec.runs_on === 'fitted' ? 'fitted' : 'physical';
+    const runsOn = !spec.motor ? null : spec.runs_on === 'fitted' ? 'fitted' : 'physical';
     const motors = drives ? DRIVE_SLOTS.filter((slot) => spec[slot]).map((slot) => ({ slot, name: spec[slot] })) : [];
     return { spec, kind, at, switches, runsOn, motors };
   });

@@ -117,6 +117,12 @@ public class SimRigRunPageTest {
                 new SimRigTest.DrivesStrafesAndTurns(),
                 new SimDriverStation.Placement.OnARig(
                         Valid.value(RigName.of(SimRigTabTest.NAMED)), SimRigTest.aMecanumWithAnImuAndDeadWheels()));
+        SimRecording driveFitted = ranOnARig(
+                "Mecanum on a fit driven, strafed and turned",
+                new SimRigTest.DrivesStrafesAndTurns(),
+                new SimDriverStation.Placement.OnARig(
+                        Valid.value(RigName.of(SimRigTabTest.NAMED)),
+                        SimRigTest.aStiffMecanumOnReginaldsFrontFlywheelsFit()));
         SimDriverStation heldLeft = new SimDriverStation();
         heldLeft.set(1, SimDriverStation.State.fromJson(new Gson().fromJson(STRAFING_LEFT, JsonObject.class)));
         SimRecording steered = ranOnARig(
@@ -158,6 +164,7 @@ public class SimRigRunPageTest {
         answers.add("fitted", recordingIn(SimReplayPage.written(fitted)));
         answers.add("drawn", recordingIn(SimReplayPage.written(drawn)));
         answers.add("driven", recordingIn(SimReplayPage.written(driven)));
+        answers.add("driveFitted", recordingIn(SimReplayPage.written(driveFitted)));
         answers.add("steered", recordingIn(SimReplayPage.written(steered)));
         return new GsonBuilder().serializeNulls().create().toJson(answers);
     }

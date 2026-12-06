@@ -140,6 +140,10 @@ function serve() {
       served200(response, ANSWERED.driven);
       return;
     }
+    if (asking === 'GET /replays/drive-fitted') {
+      served200(response, ANSWERED.driveFitted);
+      return;
+    }
     if (asking === 'GET /replays/steered') {
       served200(response, ANSWERED.steered);
       return;
@@ -513,6 +517,33 @@ async function theReplayShowsAMecanumDriveForwardStrafeLeftAndTurnLeftLeavingATr
   return threw;
 }
 
+async function theDrivetrainsTileSaysWhetherItRunsOnPhysicalOrFittedValuesAndThePlotsAreTheSameEitherWay(browser, base) {
+  const physical = await opened(browser, base, '/replays/driven');
+  await physical.page.evaluate(() => window.rigRun.show(50));
+  const onPhysical = await drivetrainSays(physical.page);
+  check(onPhysical.caption.endsWith(' · on physical values'), `a mecanum on its physical values says "${onPhysical.caption}"`);
+  const plotsOnPhysical = await physical.page.locator('[data-plot]').evaluateAll((all) => all.map((one) => one.dataset.plot));
+  await physical.page.close();
+  const { page, threw } = await opened(browser, base, '/replays/drive-fitted');
+  const ticks = ANSWERED.driveFitted.ticks;
+  await page.evaluate(() => window.rigRun.show(50));
+  const onFitted = await drivetrainSays(page);
+  check(onFitted.caption.endsWith(' · on fitted values') && onFitted.caption.includes(' m forward'),
+        `a mecanum on fitted values says "${onFitted.caption}"`);
+  const runsOn = await page.locator('#rig-tile figure[data-drivetrain="drivetrain"]').getAttribute('data-runs-on');
+  check(runsOn === 'fitted', `a mecanum on fitted values is marked as running on ${runsOn}`);
+  const speed = await readout(page, 'forward');
+  const fitGives = ticks[50].rig.drivetrains[0].forward.toFixed(3) + ' m/s';
+  check(speed === fitGives, `driven forward a second on fitted values the mecanum reads ${speed}, not ${fitGives}`);
+  check(onFitted.x < onPhysical.x, `on its fit the mecanum is ${onFitted.x} m ahead, not behind the ${onPhysical.x} m it reaches on physical values`);
+  const plotsOnFitted = await page.locator('[data-plot]').evaluateAll((all) => all.map((one) => one.dataset.plot));
+  check(plotsOnFitted.join('|') === plotsOnPhysical.join('|'),
+        `a mecanum on fitted values plots ${plotsOnFitted.join(', ')}, not ${plotsOnPhysical.join(', ')} as on physical`);
+  await plotted(page, ['x', 'forward', 'motor-leftFront-power', 'motor-leftFront-amps'], ticks.length, 'mecanum on fitted values');
+  await page.close();
+  return threw;
+}
+
 const controllerSays = (frame) => frame.locator('#controller').evaluate((pad) => ({
   readonly: pad.classList.contains('readonly'),
   left: pad.querySelector('.stick[data-stick="left"] .knob').getAttribute('transform'),
@@ -620,7 +651,7 @@ async function theReplayOnSeedSevenShowsTheBatteryDipAndRecoverAsTheRollerComesU
 }
 
 async function theRunPageFitsAPhone(browser, base) {
-  for (const at of ['/replays/raised', '/replays/lowered', '/replays/spun', '/replays/fitted', '/replays/drawn', '/replays/driven', '/replays/steered', '/sim/runs/2/']) {
+  for (const at of ['/replays/raised', '/replays/lowered', '/replays/spun', '/replays/fitted', '/replays/drawn', '/replays/driven', '/replays/drive-fitted', '/replays/steered', '/sim/runs/2/']) {
     const { page, threw } = await opened(browser, base, at, PHONE);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     check(wide <= 0, `on a phone ${at} scrolls ${wide}px sideways`);
@@ -647,6 +678,7 @@ async function main() {
     threw.push(...await theReplayShowsTheRollerSpinUpTheWristSlewLevelAndTheSpinnerTurn(browser, base));
     threw.push(...await theTileSaysWhichModelEachMotorizedMechanismRunsOnAndThePlotsAreTheSameEitherWay(browser, base));
     threw.push(...await theReplayShowsAMecanumDriveForwardStrafeLeftAndTurnLeftLeavingATrail(browser, base));
+    threw.push(...await theDrivetrainsTileSaysWhetherItRunsOnPhysicalOrFittedValuesAndThePlotsAreTheSameEitherWay(browser, base));
     threw.push(...await theReplayOfReginaldsTeleOpOnAMecanumShowsTheStickHeldLeftAsItStrafesLeft(browser, base));
     threw.push(...await aLiveTeleOpOnARigIsDrivenFromItsControllerAndStoppedWithEscape(browser, base));
     threw.push(...await theReplayShowsTheBatteryAndTheLoopOfTheExactRigSteady(browser, base));
@@ -681,7 +713,7 @@ async function main() {
       + ' slewing its horn from -90° to level at 0° and a spinner turning at 90 rpm on a 2400 µs pulse, each plotted;'
       + ' it plots the battery and the loop steady at 12.00 V and 20 ms on the exact rig, and on seed 7 the battery'
       + ' dipping as the roller spins up and recovering as it comes up to speed on a loop that varies with a hiccup;'
-      + ' it draws a mecanum from above driving forward, strafing left and turning left, leaving a trail, with its pose, velocity and each motor\'s power and current plotted and lift listed idle;'
+      + ' it draws a mecanum from above driving forward, strafing left and turning left, leaving a trail, with its pose, velocity and each motor\'s power and current plotted and lift listed idle, and says whether it runs on physical or fitted values, plotting it the same either way;'
       + ' it shows Reginald\'s TeleOp strafing a mecanum left with the left stick held left on its read-only controller, and drives a live TeleOp on a rig from its controller, by key and by click, and stops it with Esc;'
       + ' and the run page fits a phone.');
 }
