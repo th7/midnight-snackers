@@ -63,8 +63,8 @@ public class Launcher extends SubSystem {
     @Override
     public void teleOp(Gamepads gamepads) {
         if (gamepads.gamepad1.right_bumper) {
-            setBackRpm(2000);
-            setFrontRpm(1000);
+            setBackRpm(2450);
+            setFrontRpm(2050);
         } else {
             setBackRpm(0);
             setFrontRpm(0);

@@ -11,6 +11,7 @@ public class Intake extends SubSystem {
 
     private final DcMotorEx intake;
     private boolean on = false;
+ //   private boolean revOn = false;
 
     public Intake(Hardware hardware) {
         this.intake = hardware.motor("intake");
@@ -28,6 +29,9 @@ public class Intake extends SubSystem {
         return on;
     }
 
+//    public void revOn(){revOn = true;}
+//    public void revOff(){revOn = false;}
+
     public Step spin() {
         return new Step("spin the intake", this::on, () -> false);
     }
@@ -35,6 +39,7 @@ public class Intake extends SubSystem {
     private void driveTheMotor() {
         intake.setPower(on ? RUNNING_POWER : 0);
     }
+   // private void revDriveTheMotor(){intake.setPower(revOn ? (RUNNING_POWER * -1): 0);}
 
     @Override
     public void teleOp(Gamepads gamepads) {
@@ -43,10 +48,16 @@ public class Intake extends SubSystem {
         } else {
             off();
         }
+//        if (gamepads.gamepad1.x) {
+//            revOn();
+//        } else {
+//            revOff();
+//        }
     }
 
     @Override
     public void loop() {
         driveTheMotor();
+        //revDriveTheMotor();
     }
 }
