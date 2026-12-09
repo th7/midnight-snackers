@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.sim;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 
@@ -84,6 +85,19 @@ public class SimDevicesTest {
 
         assertSame(devices.spinner, map.get(CRServo.class, "spinner"));
         assertSame(devices.ramp, map.get(Servo.class, "ramp"));
+    }
+
+    @Test
+    public void theFeedersTwoContinuousServosAreConfiguredBesideTheSpinnerWhichStaysTheSpinner() {
+        HardwareMap map = devices.hardwareMap();
+
+        CRServo first = map.get(CRServo.class, "ContServo");
+        CRServo second = map.get(CRServo.class, "ContServo1");
+
+        assertNotSame(first, second);
+        assertNotSame(devices.spinner, first);
+        assertNotSame(devices.spinner, second);
+        assertSame(devices.spinner, map.get(CRServo.class, "spinner"));
     }
 
     @Test

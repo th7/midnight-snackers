@@ -104,7 +104,7 @@ public class SimOverridesTest {
         JsonObject listing = json(get(bench));
 
         assertEquals(RobotDescription.reginalds(), bench.description());
-        assertEquals(11, listing.getAsJsonArray("configuration").size());
+        assertEquals(13, listing.getAsJsonArray("configuration").size());
         assertEquals(
                 Constant.values().length, listing.getAsJsonArray("constants").size());
         assertEquals(new JsonObject(), listing.getAsJsonObject("edits"));

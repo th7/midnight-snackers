@@ -105,6 +105,8 @@ public final class Configuration {
                 new Imu("imu"),
                 new ContinuousServo("spinner"),
                 new Servo("ramp"),
+                new ContinuousServo("ContServo"),
+                new ContinuousServo("ContServo1"),
                 new VoltageSensor("Control Hub")));
     }
 

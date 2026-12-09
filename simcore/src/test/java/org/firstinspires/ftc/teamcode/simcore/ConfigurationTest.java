@@ -32,6 +32,8 @@ public class ConfigurationTest {
                         new Configuration.Imu("imu"),
                         new Configuration.ContinuousServo("spinner"),
                         new Configuration.Servo("ramp"),
+                        new Configuration.ContinuousServo("ContServo"),
+                        new Configuration.ContinuousServo("ContServo1"),
                         new Configuration.VoltageSensor("Control Hub")),
                 Configuration.reginalds().devices());
     }

@@ -32,6 +32,7 @@ import org.firstinspires.ftc.teamcode.simcore.ServoSignal;
 
 public final class SimDevices {
     public static final double BATTERY_VOLTS = 12.5;
+    private static final String SPINNER = "spinner";
 
     public final FakeImu imu;
     public final FakeVoltageSensor voltageSensor = new FakeVoltageSensor(BATTERY_VOLTS);
@@ -65,8 +66,12 @@ public final class SimDevices {
             } else if (device instanceof Configuration.Imu) {
                 hardwareMap.put(name, imu);
             } else if (device instanceof Configuration.ContinuousServo) {
-                spinner = new CRServoImplEx(servos, servoPort++, DcMotorSimple.Direction.FORWARD, null);
-                hardwareMap.crservo.put(name, spinner);
+                CRServoImplEx continuous =
+                        new CRServoImplEx(servos, servoPort++, DcMotorSimple.Direction.FORWARD, null);
+                if (committed.as().equals(SPINNER)) {
+                    spinner = continuous;
+                }
+                hardwareMap.crservo.put(name, continuous);
             } else if (device instanceof Configuration.Servo) {
                 ramp = new ServoImplEx(servos, servoPort++, null);
                 hardwareMap.servo.put(name, ramp);

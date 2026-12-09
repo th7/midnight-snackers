@@ -176,7 +176,7 @@ public class OverridesTest {
                 new Configuration.Committed(
                         "leftFront", REGINALD.configuration().devices().get(0)),
                 renamed.committed().get(0));
-        assertEquals(11, renamed.committed().size());
+        assertEquals(13, renamed.committed().size());
     }
 
     @Test
